@@ -27,12 +27,12 @@ In a second terminal at the project root, run `npm run dev` and open the localho
 
 ## Demo sequence
 
-1. Create an account with a username, email, and password. The Dashboard opens after sign-in. Search **Account activity** for an event such as sign-in, then open Student Desk and choose **Load sample** and **Seal submission**.
+1. Create an account with a username, email, and password. The Dashboard opens after sign-in. Search **Account activity** for an event such as sign-in, then open Student Desk and choose **Load demo draft** and **Seal submission**.
 2. Download the .brv package or choose **Store in vault** and copy the retrieval receipt.
+   In Student Desk, **Load previous submission** restores a stored draft by its exact submission ID and matching panel private key. Packages stored before this feature also need their retrieval receipt.
 3. Open Reviewer Desk. Import the .brv file or retrieve the stored envelope using the receipt. The sample demo already has the matching private key in memory.
 4. Choose **Open submission** and download its attachment. For a two-browser demo, export the private key from the reviewer desk before refreshing the browser and paste it in the reviewer browser only.
 5. In Hash Desk hash the text `abc` or select a file. Compare against a known SHA-256 digest.
-6. Run Evaluation Lab. Try the valid, wrong-panel, and altered packages in Reviewer Desk. Export the measured results as JSON.
 
 ## Standalone text and file encryption
 
@@ -88,5 +88,7 @@ After `npm install` (adds the `qrcode` package) run `php artisan migrate` once m
 The .brv format is a versioned JSON envelope containing a 12-byte IV, wrapped key, and authenticated ciphertext. The payload contains a four-byte metadata length, JSON with the submission ID, response, and attachment name, and the attachment bytes. RSA-OAEP with SHA-256 and a 2,048-bit RSA key wraps a fresh 256-bit AES key. AES-GCM encrypts the payload and authenticates a format label. A valid private key and a compatible decoder can open the format.
 
 Laravel requires an authenticated account for package API requests. Registration uses Laravel password hashing, and login uses a server-side PostgreSQL session with an HttpOnly cookie. State-changing requests require a CSRF token, and authentication attempts are rate-limited. Sign-out invalidates the session and clears the workspace from the browser view. Laravel also validates and rate-limits package writes and reads. PostgreSQL stores a JSONB envelope, creation time, and SHA-256 digest of the random 256-bit retrieval receipt. A signed-in user with the receipt can retrieve ciphertext. The receipt travels in the Authorization header for retrieval. Use a trusted channel to distribute the recipient public key and keep the private key out of shared storage. Exported private keys are unencrypted demo files.
+
+For Student Desk lookup, Laravel receives the submission ID and PostgreSQL stores a keyed digest scoped to the submitting account. Laravel returns the latest matching encrypted package, and the browser decrypts it with the matching panel private key.
 
 The app provides a coursework demonstration. It does not verify authorship, scrub identifying document metadata, hide network metadata, or authenticate public-key ownership. Accounts grant workspace access. A matching panel key still controls which submissions a reviewer can open. The demo has no automated retention policy. Attachment data stays in memory and is limited to 4 MiB. Production deployment would require HTTPS, trusted frontend delivery, and a retention policy.

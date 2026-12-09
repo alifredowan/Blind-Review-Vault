@@ -16,7 +16,7 @@
 .dashboard-tabs button{width:auto;gap:7px;border:0;border-radius:8px;background:transparent;color:var(--dash-muted);padding:9px 13px}
 .dashboard-tabs button[aria-current],.dashboard-tabs button:hover:not(:disabled){color:var(--dash-accent);background:var(--dash-wash)}
 .vault-quick-actions h2{font-size:1rem;margin:0 0 10px}
-.vault-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.vault-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .vault-shortcuts>button{
   display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 1fr;align-items:start;gap:12px;
   padding:16px;text-align:left;background:var(--dash-surface);border:1px solid var(--dash-border);border-radius:12px;

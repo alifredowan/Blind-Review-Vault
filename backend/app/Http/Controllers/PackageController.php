@@ -41,11 +41,17 @@ class PackageController extends Controller
             return $this->response(['message' => 'Invalid version 1 envelope.'], 422);
         }
 
+        $submissionId = $request->header('X-Submission-ID');
+        if ($submissionId !== null && !$this->validSubmissionId($submissionId)) {
+            return $this->response(['message' => 'Use 1–32 letters, digits, or hyphens for the submission ID.'], 422);
+        }
+
         $receipt = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         DB::table('sealed_packages')->insert([
             'receipt_hash' => hash('sha256', $receipt),
             'envelope' => json_encode($envelope, JSON_THROW_ON_ERROR),
-            'created_at' => now(),
+            'submission_lookup' => $submissionId === null ? null : $this->submissionLookup($request, $submissionId),
+            'created_at' => DB::raw('clock_timestamp()'),
         ]);
 
         return $this->response(['receipt' => $receipt], 201);
@@ -64,6 +70,36 @@ class PackageController extends Controller
         return $envelope === null
             ? $this->response(['message' => 'Package not found.'], 404)
             : $this->response(json_decode($envelope, true, 8, JSON_THROW_ON_ERROR));
+    }
+
+    public function showBySubmissionId(Request $request): JsonResponse
+    {
+        $submissionId = $request->header('X-Submission-ID');
+        if ($submissionId === null || !$this->validSubmissionId($submissionId)) {
+            return $this->response(['message' => 'Use 1–32 letters, digits, or hyphens for the submission ID.'], 422);
+        }
+
+        $envelope = DB::table('sealed_packages')
+            ->where('submission_lookup', $this->submissionLookup($request, $submissionId))
+            ->orderByDesc('created_at')
+            ->orderByDesc('receipt_hash')
+            ->value('envelope');
+
+        return $envelope === null
+            ? $this->response(['message' => 'No stored submission matches that ID for your account.'], 404)
+            : $this->response(json_decode($envelope, true, 8, JSON_THROW_ON_ERROR));
+    }
+
+    private function validSubmissionId(string $submissionId): bool
+    {
+        return preg_match('/\A[A-Za-z0-9-]{1,32}\z/', $submissionId) === 1;
+    }
+
+    private function submissionLookup(Request $request, string $submissionId): string
+    {
+        $accountId = $request->user()->getAuthIdentifier();
+
+        return hash_hmac('sha256', "submission-lookup:{$accountId}:{$submissionId}", config('app.key'));
     }
 
     private function response(array $data, int $status = 200): JsonResponse

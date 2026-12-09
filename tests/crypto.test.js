@@ -1,14 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runEvaluation } from '../src/evaluation.js';
-import { generateKeys, open, pack, seal, unpack } from '../src/crypto.js';
+import { generateKeys, open, pack, seal, sha256, unpack } from '../src/crypto.js';
 import { decryptFile, decryptText, encryptFile, encryptText } from '../src/standalone-crypto.js';
 
-test('evaluation checks exercise the production crypto and all pass', async () => {
-  const { rows, timings } = await runEvaluation();
-  assert.deepEqual(rows.filter((row) => !row[2]), []);
-  assert.equal(rows.length, 7);
-  assert.deepEqual(timings.map(({ kib }) => kib), [16, 256, 1024, 4096]);
+test('packages preserve Unicode and reject wrong keys and invalid envelopes', async () => {
+  const [panel, other] = await Promise.all([generateKeys(), generateKeys()]);
+  const message = 'Review draft · বাংলা · café';
+  const attachment = Uint8Array.of(0, 255, 0, 64, 192);
+  const payload = await pack('BR-204', message, new File([attachment], 'sample.bin'));
+  const envelope = await seal(payload, panel.publicKey);
+  const recovered = unpack(await open(envelope, panel.privateKey));
+  assert.equal(recovered.id, 'BR-204');
+  assert.equal(recovered.message, message);
+  assert.deepEqual(recovered.attachment, attachment);
+
+  const ciphertext = atob(envelope.ciphertext);
+  const altered = btoa(String.fromCharCode(ciphertext.charCodeAt(0) ^ 1) + ciphertext.slice(1));
+  await assert.rejects(open(envelope, other.privateKey));
+  await assert.rejects(open({ ...envelope, ciphertext: altered }, panel.privateKey));
+  await assert.rejects(open({ version: 2 }, panel.privateKey));
+});
+
+test('SHA-256 matches a known digest and changes with the input', async () => {
+  const digest = await sha256('abc');
+  assert.equal(digest, 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  assert.notEqual(digest, await sha256('abd'));
 });
 
 test('package round trip preserves empty and maximum-size attachments', async () => {

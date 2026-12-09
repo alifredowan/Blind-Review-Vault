@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, CircleUserRound, Clock3, FilePlus2,
-  FlaskConical, Hash, KeyRound, LockKeyholeOpen, LogOut, MailCheck, Monitor, Search, Settings2, ShieldAlert, ShieldCheck, Smartphone, Users, X,
+  Hash, KeyRound, LockKeyholeOpen, LogOut, MailCheck, Monitor, Search, Settings2, ShieldAlert, ShieldCheck, Smartphone, Users, X,
 } from 'lucide-react';
 import { authRequest } from './auth.jsx';
 import { PasswordRules, passwordProblem } from './account-setup.jsx';
@@ -9,9 +9,8 @@ import './dashboard.css';
 
 const shortcuts = [
   { view: 1, icon: ArrowDownToLine, title: 'Open a submission', detail: 'Retrieve and unlock a package.' },
-  { view: 5, icon: LockKeyholeOpen, title: 'Encrypt & decrypt', detail: 'Protect or recover text and files.' },
+  { view: 4, icon: LockKeyholeOpen, title: 'Encrypt & decrypt', detail: 'Protect or recover text and files.' },
   { view: 2, icon: Hash, title: 'Hash Desk', detail: 'Generate and compare SHA-256 hashes.' },
-  { view: 3, icon: FlaskConical, title: 'Run an evaluation', detail: 'Test recovery, tampering, and performance.' },
 ];
 
 const eventIcons = {

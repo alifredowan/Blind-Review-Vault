@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Archive, ArrowDownToLine, ArrowRight, Check, ChevronRight, Clipboard, FileText, FlaskConical, Hash, LayoutDashboard, KeyRound, LockKeyhole, LockKeyholeOpen, ScanEye, ShieldCheck } from 'lucide-react';
+import { Archive, ArrowDownToLine, ArrowRight, ChevronRight, Clipboard, FileText, Hash, LayoutDashboard, KeyRound, LockKeyhole, LockKeyholeOpen, ScanEye, ShieldCheck } from 'lucide-react';
 import { generateKeys, maxFile, maxPackage, open, pack, seal, sha256, unpack } from './crypto.js';
-import { runEvaluation } from './evaluation.js';
 import { AuthGate } from './auth.jsx';
 import { Dashboard } from './dashboard.jsx';
 import { CryptoDesk } from './crypto-desk.jsx';
@@ -12,7 +11,7 @@ import './style.css';
 
 const views = [
   ['Student Desk', FileText], ['Reviewer Desk', ScanEye],
-  ['Hash Desk', Hash], ['Evaluation Lab', FlaskConical], ['Dashboard', LayoutDashboard], ['Encrypt & Decrypt', LockKeyholeOpen],
+  ['Hash Desk', Hash], ['Dashboard', LayoutDashboard], ['Encrypt & Decrypt', LockKeyholeOpen],
 ];
 
 async function request(path, options) {
@@ -25,7 +24,9 @@ async function request(path, options) {
     throw new Error('The Laravel vault could not be reached. You can still download the package.');
   }
   if (response.status === 401 || response.status === 419) throw new Error('Your account session expired. Sign in again.', { cause: 'session-expired' });
-  if (response.status === 404) throw new Error('No package matches that receipt.');
+  if (response.status === 404) throw new Error(path === '/by-submission'
+    ? 'No stored submission matches that ID. For older packages, enter the retrieval receipt.'
+    : 'No package matches that receipt.');
   if (!response.ok) throw new Error('The Laravel vault could not complete this request. Check its connection and try again.');
   try { return await response.json(); } catch { throw new Error('The vault returned an unexpected response.'); }
 }
@@ -35,7 +36,7 @@ function CardTitle({ icon: Icon, children }) {
 }
 
 function App({ user, csrfToken, logout, onExpired }) {
-  const [view, setView] = useState(4);
+  const [view, setView] = useState(3);
   const [dashboardSection, setDashboardSection] = useState('overview');
   const [keys, setKeys] = useState(null);
   const [publicKey, setPublicKey] = useState('');
@@ -44,6 +45,9 @@ function App({ user, csrfToken, logout, onExpired }) {
   const [message, setMessage] = useState('');
   const [attachment, setAttachment] = useState();
   const [envelope, setEnvelope] = useState(null);
+  const [sealedId, setSealedId] = useState('');
+  const [lookupId, setLookupId] = useState('');
+  const [lookupReceipt, setLookupReceipt] = useState('');
   const [source, setSource] = useState(null);
   const [sourceLabel, setSourceLabel] = useState('');
   const [receipt, setReceipt] = useState('');
@@ -55,10 +59,10 @@ function App({ user, csrfToken, logout, onExpired }) {
   const [digest, setDigest] = useState('');
   const [hashAlg, setHashAlg] = useState('SHA-256');
   const hexLength = hashAlg === 'SHA-512' ? 128 : 64;
-  const [evaluation, setEvaluation] = useState(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null);
   const workspace = useRef(null);
+  const lookupInput = useRef(null);
   const previousView = useRef(view);
 
   useEffect(() => {
@@ -67,7 +71,7 @@ function App({ user, csrfToken, logout, onExpired }) {
     workspace.current?.querySelector('h1')?.focus();
   }, [view]);
 
-  function navigate(next) { setView(next); setStatus(null); if (next === 4) setDashboardSection('overview'); }
+  function navigate(next) { setView(next); setStatus(null); if (next === 3) setDashboardSection('overview'); }
 
   async function task(action) {
     setBusy(true);
@@ -82,11 +86,10 @@ function App({ user, csrfToken, logout, onExpired }) {
     } finally { setBusy(false); }
   }
 
-  function useSource(packageData, label, key) {
+  function useSource(packageData, label) {
     setSource(packageData);
     setSourceLabel(label);
     setOpened(null);
-    if (key !== undefined) setPrivateKey(key);
     navigate(1);
   }
 
@@ -114,11 +117,32 @@ function App({ user, csrfToken, logout, onExpired }) {
     });
   }
 
+  function loadSubmission(event) {
+    event.preventDefault();
+    task(async () => {
+      const submissionId = lookupId.trim();
+      const privateKeyForLookup = privateKey;
+      const stored = lookupReceipt.trim()
+        ? await request('', { headers: { Authorization: 'Bearer ' + lookupReceipt.trim() } })
+        : await request('/by-submission', { headers: { 'X-Submission-ID': submissionId } });
+      const draft = unpack(await open(stored, privateKeyForLookup));
+      if (draft.id !== submissionId) throw new Error('This package has a different submission ID.');
+
+      setId(draft.id);
+      setMessage(draft.message);
+      setAttachment(draft.filename === null ? undefined : new File([draft.attachment], draft.filename));
+      setEnvelope(null);
+      setSealedId('');
+      setSaved('');
+      setLookupReceipt('');
+      return 'Previous submission loaded into the draft.';
+    });
+  }
+
   const descriptions = [
     'Prepare an anonymous submission and seal it for your review panel.',
     'Open a sealed submission locally with the matching panel key.',
     'Generate a SHA-256 or SHA-512 fingerprint for text or a file, then compare it with a reference.',
-    'Verify cryptographic behavior with controlled scenarios and repeatable measurements.',
     'Review account activity and manage sign-in protection.',
     'Encrypt and decrypt text or files locally with a secret key k or an RSA key pair.',
   ];
@@ -129,7 +153,7 @@ function App({ user, csrfToken, logout, onExpired }) {
     <aside className="sidebar">
       <div className="brand"><div className="brand-icon"><Archive size={22} /></div><div>Blind Review<br /><strong>Vault</strong></div></div>
       <nav aria-label="Vault sections">
-        {[4, 0, 1, 5, 2, 3].map((index) => { const [name, Icon] = views[index]; return <button key={name} type="button" disabled={busy}
+        {[3, 0, 1, 4, 2].map((index) => { const [name, Icon] = views[index]; return <button key={name} type="button" disabled={busy}
           aria-current={index === view ? 'page' : undefined} onClick={() => navigate(index)}>
           <Icon size={19} aria-hidden="true" /> <span>{name}</span>{index === view && <ChevronRight size={15} aria-hidden="true" />}
         </button>; })}
@@ -138,14 +162,16 @@ function App({ user, csrfToken, logout, onExpired }) {
     </aside>
     <main>
       <header className="top"><span>REVIEW WORKSPACE</span><div className="account"><span className="protocol"><LockKeyhole size={14} /> RSA-OAEP · AES-GCM</span><span className="top-avatar" aria-hidden="true">{user.name.trim().slice(0, 1).toUpperCase()}</span><span className="account-name">{user.name}</span><button disabled={busy} onClick={() => task(logout)}>Sign out</button></div></header>
-      <div id="vault-workspace" ref={workspace} tabIndex={-1} className={view === 4 ? "workspace workspace-dashboard" : "workspace"}>
-        {view !== 4 && <section className="hero">
+      <div id="vault-workspace" ref={workspace} tabIndex={-1} className={view === 3 ? "workspace workspace-dashboard" : "workspace"}>
+        {view !== 3 && <section className="hero">
           <div><h1 tabIndex={-1}>{views[view][0]}</h1><p>{descriptions[view]}</p></div>
-          {view === 0 && <button className="light" disabled={busy} onClick={sample}><FileText size={17} /> Load sample</button>}
-          {view === 3 && <button className="light" disabled={busy} onClick={() => task(async () => {
-            setEvaluation(await runEvaluation());
-            return 'Evaluation finished.';
-          })}><FlaskConical size={17} /> {busy ? 'Running…' : 'Run evaluation'}</button>}
+          {view === 0 && <div className="actions">
+            <button className="light" disabled={busy} onClick={() => {
+              if (id.trim()) setLookupId(id.trim());
+              lookupInput.current?.focus();
+            }}><Archive size={17} /> Load by ID</button>
+            <button className="light" disabled={busy} onClick={sample}><FileText size={17} /> Load demo draft</button>
+          </div>}
         </section>}
         {status && <div className={'notice ' + (status.failed ? 'error' : '')} role={status.failed ? 'alert' : 'status'}>{status.notice}</div>}
         {view < 2 && <ol className="flow" aria-label="Submission workflow">
@@ -157,9 +183,11 @@ function App({ user, csrfToken, logout, onExpired }) {
           <form className="card" onSubmit={(event) => {
             event.preventDefault();
             task(async () => {
-              const payload = await pack(id.trim(), message, attachment);
+              const submissionId = id.trim();
+              const payload = await pack(submissionId, message, attachment);
               if (!publicKey.trim()) throw new Error('Generate or paste a panel public key first.');
               setEnvelope(await seal(payload, publicKey));
+              setSealedId(submissionId);
               setSaved('');
               return 'Submission sealed. Download it, store it, or open it in the reviewer desk.';
             });
@@ -172,6 +200,14 @@ function App({ user, csrfToken, logout, onExpired }) {
             <button className="primary" disabled={busy}><LockKeyhole size={17} /> Seal submission</button>
           </form>
           <div className="stack">
+            <form className="card" onSubmit={loadSubmission}>
+              <CardTitle icon={Archive}>Load previous submission</CardTitle>
+              <p className="muted">Load a submission you stored in the vault and replace the current draft.</p>
+              <label>Stored submission ID<input ref={lookupInput} value={lookupId} placeholder="BR-204" maxLength={32} pattern="[A-Za-z0-9\-]{1,32}" required disabled={busy} onChange={(event) => setLookupId(event.target.value)} /></label>
+              <label>Panel private key<textarea className="mono" value={privateKey} onChange={(event) => { setPrivateKey(event.target.value); setOpened(null); }} rows={3} placeholder="Paste the matching private key" required disabled={busy} /></label>
+              <label>Retrieval receipt for older packages (optional)<input className="mono" value={lookupReceipt} maxLength={43} disabled={busy} onChange={(event) => setLookupReceipt(event.target.value)} /></label>
+              <button disabled={busy || !lookupId.trim() || !privateKey.trim()}>Load submission</button>
+            </form>
             <section className="card">
               <CardTitle icon={KeyRound}>Panel public key</CardTitle>
               <p className="muted">Paste the panel’s trusted public key, or generate a pair for the demo.</p>
@@ -189,7 +225,7 @@ function App({ user, csrfToken, logout, onExpired }) {
                   <button onClick={() => download('submission.brv', JSON.stringify(envelope), 'application/json')}><ArrowDownToLine size={16} /> Download</button>
                   <button disabled={busy} onClick={() => useSource(envelope, 'Latest sealed submission')}>Reviewer desk <ArrowRight size={16} /></button>
                   <button disabled={busy || !!saved} onClick={() => task(async () => {
-                    const result = await request('', { method: 'POST', headers: { 'X-CSRF-TOKEN': csrfToken }, body: JSON.stringify(envelope) });
+                    const result = await request('', { method: 'POST', headers: { 'X-CSRF-TOKEN': csrfToken, 'X-Submission-ID': sealedId }, body: JSON.stringify(envelope) });
                     setSaved(result.receipt);
                     return 'Encrypted package stored in PostgreSQL.';
                   })}>Store in vault</button>
@@ -261,45 +297,10 @@ function App({ user, csrfToken, logout, onExpired }) {
               digest === expected.toLowerCase() ? 'Match · fingerprints are identical.' : 'Mismatch · fingerprints differ.'}</p>}
           </section>
         </div>}
-        {view === 5 && <CryptoDesk />}
-        {view === 4 && <Dashboard user={user} csrfToken={csrfToken} navigate={navigate} onAccountChange={onExpired} section={dashboardSection} onSectionChange={setDashboardSection} />}
-        {view === 3 && <Evaluation evaluation={evaluation} onCase={(type) => {
-          const labels = { correct: 'Valid package', wrong: 'Different panel package', altered: 'Altered ciphertext package' };
-          useSource(evaluation.cases[type], labels[type], evaluation.privateKey);
-        }} />}
+        {view === 4 && <CryptoDesk />}
+        {view === 3 && <Dashboard user={user} csrfToken={csrfToken} navigate={navigate} onAccountChange={onExpired} section={dashboardSection} onSectionChange={setDashboardSection} />}
       </div>
     </main>
-  </div>;
-}
-
-function Evaluation({ evaluation, onCase }) {
-  if (!evaluation) return <section className="card empty"><FlaskConical size={30} /><h2>Ready to evaluate</h2><p>Run seven checks and benchmark synthetic files from 16 KiB to 4 MiB.</p></section>;
-  const { rows, timings, environment, measuredAt } = evaluation;
-  const max = Math.max(0.01, ...timings.flatMap(({ sealMs, openMs }) => [sealMs, openMs]));
-  return <div className="stack">
-    <section className="card">
-      <CardTitle icon={ShieldCheck}>Correctness and rejection checks</CardTitle>
-      <p className="muted">{rows.filter((row) => row[2]).length} of {rows.length} checks passed.</p>
-      <div className="table-scroll"><table><thead><tr><th>Scenario</th><th>Expected outcome</th><th>Result</th></tr></thead>
-      <tbody>{rows.map(([name, expected, passed]) => <tr key={name}><th scope="row">{name}</th><td>{expected}</td><td className={passed ? 'pass' : 'fail'}>{passed ? <><Check size={15} /> Pass</> : 'Fail · unexpected outcome'}</td></tr>)}</tbody></table></div>
-      <div className="actions">
-        <button onClick={() => onCase('correct')}>Try valid package</button>
-        <button onClick={() => onCase('wrong')}>Try wrong panel</button>
-        <button onClick={() => onCase('altered')}>Try altered ciphertext</button>
-      </div>
-    </section>
-    <section className="card">
-      <CardTitle icon={FlaskConical}>Package performance</CardTitle>
-      <p className="muted">Median of five runs per size after one warm-up. Timings include key import, wrapping or unwrapping, encryption or decryption, and Base64 conversion. Key generation and network time are excluded.</p>
-      <div className="chart">{timings.map(({ kib, sealMs, openMs }) => <div key={kib} className="chart-row">
-        <strong>{kib.toLocaleString()} KiB</strong><div>
-          <div className="bar-row"><progress value={sealMs} max={max} aria-label={'Seal ' + kib + ' KiB'} /><span>Seal {sealMs.toFixed(2)} ms</span></div>
-          <div className="bar-row open"><progress value={openMs} max={max} aria-label={'Open ' + kib + ' KiB'} /><span>Open {openMs.toFixed(2)} ms</span></div>
-        </div>
-      </div>)}</div>
-      <p className="caption">{measuredAt} · {environment}</p>
-      <button onClick={() => download('vault-evaluation.json', JSON.stringify({ rows, timings, environment, measuredAt, trials: 5 }, null, 2), 'application/json')}><ArrowDownToLine size={16} /> Export results</button>
-    </section>
   </div>;
 }
 

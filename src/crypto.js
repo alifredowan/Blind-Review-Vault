@@ -93,9 +93,3 @@ export async function sha256(value) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
-
-export function tamper(envelope) {
-  const ciphertext = bytes(envelope.ciphertext);
-  ciphertext[0] ^= 1;
-  return { ...envelope, ciphertext: base64(ciphertext) };
-}

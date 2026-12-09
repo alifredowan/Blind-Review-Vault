@@ -44,6 +44,7 @@ Route::prefix('api')->middleware(\App\Http\Middleware\SecurityHeaders::class)->g
                 Route::post('/account/2fa/replace', [AccountController::class, 'replace'])->middleware('throttle:5,1,vault-replace');
                 Route::post('/packages', [PackageController::class, 'store'])->middleware('throttle:12,1,vault-store');
                 Route::get('/packages', [PackageController::class, 'show'])->middleware('throttle:30,1,vault-retrieve');
+                Route::get('/packages/by-submission', [PackageController::class, 'showBySubmissionId'])->middleware('throttle:30,1,vault-submission');
 
                 Route::get('/admin/users', [AdminController::class, 'users'])
                     ->middleware([RequireAdmin::class, 'throttle:60,1,vault-admin']);
