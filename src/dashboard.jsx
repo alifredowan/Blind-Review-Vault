@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, CircleUserRound, Clock3, FilePlus2,
-  FileText, FlaskConical, Hash, KeyRound, LockKeyhole, LogOut, MailCheck, Monitor, Search, Settings2, ShieldAlert, ShieldCheck, Smartphone, Users, X,
+  FlaskConical, Hash, KeyRound, LockKeyholeOpen, LogOut, MailCheck, Monitor, Search, Settings2, ShieldAlert, ShieldCheck, Smartphone, Users, X,
 } from 'lucide-react';
 import { authRequest } from './auth.jsx';
 import { PasswordRules, passwordProblem } from './account-setup.jsx';
@@ -9,7 +9,8 @@ import './dashboard.css';
 
 const shortcuts = [
   { view: 1, icon: ArrowDownToLine, title: 'Open a submission', detail: 'Retrieve and unlock a package.' },
-  { view: 2, icon: Hash, title: 'Verify a fingerprint', detail: 'Compare a file or text with SHA-256.' },
+  { view: 5, icon: LockKeyholeOpen, title: 'Encrypt & decrypt', detail: 'Protect or recover text and files.' },
+  { view: 2, icon: Hash, title: 'Hash Desk', detail: 'Generate and compare SHA-256 hashes.' },
   { view: 3, icon: FlaskConical, title: 'Run an evaluation', detail: 'Test recovery, tampering, and performance.' },
 ];
 
@@ -71,12 +72,15 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
   useLiveSearch(query, search);
 
   return <div className="vault-dashboard">
-    <div className="dashboard-heading">
+    <header className="dashboard-heading">
       <div>
-        <h1>{admin ? 'Administration' : security ? 'Account security' : 'Dashboard'}</h1>
-        <p>{admin ? 'Search every account and check its security status.' : security ? 'Manage how you sign in to Blind Review Vault.' : 'Manage encrypted submissions and review recent account activity.'}</p>
+        <h1 tabIndex={-1}>{admin ? 'Administration' : security ? 'Account security' : 'Dashboard'}</h1>
+        <p>{admin ? 'Search accounts and review their security status.' : security ? 'Manage your password and authenticator.' : `Welcome back, ${user.name}.`}</p>
       </div>
-    </div>
+      {!admin && !security && <button type="button" className="primary" onClick={() => navigate(0)}>
+        <FilePlus2 size={18} aria-hidden="true" /> New submission
+      </button>}
+    </header>
 
     <nav className="dashboard-tabs" aria-label="Dashboard sections">
       <button type="button" aria-current={!security && !admin ? 'page' : undefined} onClick={() => onSectionChange('overview')}>
@@ -94,35 +98,21 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
       await onAccountChange();
       void search(appliedQuery);
     }} /> : <>
-      <section className="vault-feature">
-        <div className="vault-feature-content">
-          <h2>Prepare a submission</h2>
-          <p>Seal a written response or attachment for your review panel.</p>
-          <button type="button" className="vault-feature-action" onClick={() => navigate(0)}>
-            <FilePlus2 size={18} aria-hidden="true" /> New submission <ArrowRight size={17} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="vault-feature-visual" aria-label="Submission, encryption, panel access">
-          <span><FileText size={22} aria-hidden="true" /><small>Submission</small></span>
-          <ArrowRight size={17} aria-hidden="true" />
-          <span className="vault-feature-sealed"><LockKeyhole size={24} aria-hidden="true" /><small>Encryption</small></span>
-          <ArrowRight size={17} aria-hidden="true" />
-          <span><KeyRound size={22} aria-hidden="true" /><small>Panel access</small></span>
+      <section className="vault-quick-actions" aria-labelledby="vault-quick-actions-title">
+        <h2 id="vault-quick-actions-title">Quick actions</h2>
+        <div className="vault-shortcuts">
+          {shortcuts.map(({ view, icon: Icon, title, detail }) => <button type="button" key={view} onClick={() => navigate(view)}>
+            <span className="vault-tool-icon"><Icon size={20} aria-hidden="true" /></span>
+            <span><strong>{title}</strong><small>{detail}</small></span>
+            <ArrowUpRight className="vault-shortcut-arrow" size={16} aria-hidden="true" />
+          </button>)}
         </div>
       </section>
-
-      <div className="vault-shortcuts" aria-label="Vault shortcuts">
-        {shortcuts.map(({ view, icon: Icon, title, detail }) => <button type="button" key={view} onClick={() => navigate(view)}>
-          <span className="vault-tool-icon"><Icon size={20} aria-hidden="true" /></span>
-          <span><strong>{title}</strong><small>{detail}</small></span>
-          <ArrowUpRight className="vault-shortcut-arrow" size={16} aria-hidden="true" />
-        </button>)}
-      </div>
 
       <div className="vault-overview-grid">
         <section className="vault-panel vault-activity">
           <div className="vault-panel-heading">
-            <div><h2>Sign-in history</h2><p>Sign-ins, failed attempts, and security changes. Search by event, device, or IP.</p></div>
+            <h2>Account activity</h2>
             <form className="vault-search" role="search" onSubmit={(event) => {
               event.preventDefault();
               void search(query.trim());
@@ -139,7 +129,7 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
           </div>
           {searchError ? <p role="alert" className="vault-table-message">{searchError}</p> : loading ?
             <p role="status" className="vault-table-message">Loading activity…</p> :
-            activity.length ? <div className="table-scroll"><table>
+            activity.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Account activity results"><table>
               <thead><tr><th scope="col">Event</th><th scope="col">Device</th><th scope="col">Time</th></tr></thead>
               <tbody>{activity.map((row) => {
                 const Icon = eventIcons[row.event] ?? Activity;
@@ -154,21 +144,21 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
             </p>}
         </section>
 
-        <section className="vault-panel vault-security-summary">
-          <span className="vault-tool-icon"><ShieldCheck size={22} aria-hidden="true" /></span>
-          <h2>Account protection</h2>
-          <dl>
-            <div><dt>Two-factor authentication</dt><dd><SecurityStatus enabled={user.twoFactor} /></dd></div>
-            <div><dt>Email address</dt><dd><span className="vault-status is-active"><Check size={13} aria-hidden="true" />Verified</span></dd></div>
-            <div><dt>Device alerts</dt><dd><span className="vault-status is-active">Email</span></dd></div>
-          </dl>
-          <button type="button" className="vault-manage" onClick={() => onSectionChange('security')}>
-            Manage security <ArrowRight size={17} aria-hidden="true" />
-          </button>
-        </section>
+        <div className="vault-overview-side">
+          <section className="vault-panel vault-security-summary">
+            <h2><ShieldCheck size={20} aria-hidden="true" /> Account protection</h2>
+            <dl>
+              <div><dt>Two-factor authentication</dt><dd><SecurityStatus enabled={user.twoFactor} /></dd></div>
+              <div><dt>Email address</dt><dd><span className="vault-status is-active"><Check size={13} aria-hidden="true" />Verified</span></dd></div>
+              <div><dt>Device alerts</dt><dd><span className="vault-status is-active">Email</span></dd></div>
+            </dl>
+            <button type="button" className="vault-manage" onClick={() => onSectionChange('security')}>
+              Manage security <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          </section>
+          <SignedInDevices csrfToken={csrfToken} onChange={() => void search(appliedQuery)} />
+        </div>
       </div>
-
-      <SignedInDevices csrfToken={csrfToken} onChange={() => void search(appliedQuery)} />
     </>}
   </div>;
 }
@@ -338,7 +328,7 @@ function AdminPanel() {
     </div>
     {error ? <p role="alert" className="vault-table-message">{error}</p> : loading ?
       <p role="status" className="vault-table-message">Loading accounts…</p> :
-      rows.length ? <div className="table-scroll"><table>
+      rows.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Account search results"><table>
         <thead><tr><th scope="col">Name</th><th scope="col">Username</th><th scope="col">Email</th>
           <th scope="col">Email verified</th><th scope="col">2FA</th><th scope="col">Last sign-in</th></tr></thead>
         <tbody>{rows.map((row) => <tr key={row.id}>

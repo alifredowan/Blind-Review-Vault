@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Archive, ArrowDownToLine, ArrowRight, Check, ChevronRight, Clipboard, FileText, FlaskConical, Hash, LayoutDashboard, KeyRound, LockKeyhole, LockKeyholeOpen, ScanEye, ShieldCheck } from 'lucide-react';
 import { generateKeys, maxFile, maxPackage, open, pack, seal, sha256, unpack } from './crypto.js';
@@ -58,6 +58,14 @@ function App({ user, csrfToken, logout, onExpired }) {
   const [evaluation, setEvaluation] = useState(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null);
+  const workspace = useRef(null);
+  const previousView = useRef(view);
+
+  useEffect(() => {
+    if (previousView.current === view) return;
+    previousView.current = view;
+    workspace.current?.querySelector('h1')?.focus();
+  }, [view]);
 
   function navigate(next) { setView(next); setStatus(null); if (next === 4) setDashboardSection('overview'); }
 
@@ -116,22 +124,23 @@ function App({ user, csrfToken, logout, onExpired }) {
   ];
 
   return <div className="shell">
+    <a className="skip-link" href="#vault-workspace">Skip to workspace</a>
     <IdleTimeout onTimeout={() => logout().catch(() => onExpired())} />
     <aside className="sidebar">
       <div className="brand"><div className="brand-icon"><Archive size={22} /></div><div>Blind Review<br /><strong>Vault</strong></div></div>
       <nav aria-label="Vault sections">
         {[4, 0, 1, 5, 2, 3].map((index) => { const [name, Icon] = views[index]; return <button key={name} type="button" disabled={busy}
           aria-current={index === view ? 'page' : undefined} onClick={() => navigate(index)}>
-          <Icon size={19} /> <span>{name}</span>{index === view && <ChevronRight size={15} />}
+          <Icon size={19} aria-hidden="true" /> <span>{name}</span>{index === view && <ChevronRight size={15} aria-hidden="true" />}
         </button>; })}
       </nav>
       <div className="sidebar-foot"><ShieldCheck size={19} /> Browser-side encryption</div>
     </aside>
     <main>
       <header className="top"><span>REVIEW WORKSPACE</span><div className="account"><span className="protocol"><LockKeyhole size={14} /> RSA-OAEP · AES-GCM</span><span className="top-avatar" aria-hidden="true">{user.name.trim().slice(0, 1).toUpperCase()}</span><span className="account-name">{user.name}</span><button disabled={busy} onClick={() => task(logout)}>Sign out</button></div></header>
-      <div className={view === 4 ? "workspace workspace-dashboard" : "workspace"}>
+      <div id="vault-workspace" ref={workspace} tabIndex={-1} className={view === 4 ? "workspace workspace-dashboard" : "workspace"}>
         {view !== 4 && <section className="hero">
-          <div><p className="eyebrow">BLIND REVIEW VAULT</p><h1>{views[view][0]}</h1><p>{descriptions[view]}</p></div>
+          <div><h1 tabIndex={-1}>{views[view][0]}</h1><p>{descriptions[view]}</p></div>
           {view === 0 && <button className="light" disabled={busy} onClick={sample}><FileText size={17} /> Load sample</button>}
           {view === 3 && <button className="light" disabled={busy} onClick={() => task(async () => {
             setEvaluation(await runEvaluation());
