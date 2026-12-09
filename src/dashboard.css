@@ -1,0 +1,126 @@
+.workspace-dashboard{max-width:1480px;padding-top:33px}
+.vault-dashboard{
+  --dash-border:#dbe5df;
+  --dash-surface:#fff;
+  --dash-muted:#50675d;
+  --dash-accent:#196249;
+  --dash-wash:#edf6ef;
+  display:grid;
+  gap:18px;
+}
+.dashboard-heading h1{font-size:clamp(2rem,3.7vw,3.3rem);line-height:1.08;letter-spacing:-.055em;margin:0 0 8px}
+.dashboard-heading p,.vault-panel-heading p{color:var(--dash-muted);margin:0;line-height:1.5}
+.dashboard-tabs{display:flex;flex-wrap:wrap;gap:19px;border-bottom:1px solid #d4dfd7}
+.dashboard-tabs button{width:auto;gap:7px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--dash-muted);padding:10px 3px}
+.dashboard-tabs button[aria-current]{color:var(--dash-accent);border-bottom-color:var(--dash-accent)}
+.dashboard-tabs button:hover:not(:disabled){background:transparent;color:var(--dash-accent)}
+.vault-feature{
+  min-height:207px;
+  display:grid;
+  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+  align-items:center;
+  gap:16px;
+  padding:clamp(21px,3vw,38px);
+  border-radius:15px;
+  background:radial-gradient(ellipse at 84% 45%,#245740 0%,transparent 66%),#142e24;
+  border:1px solid #214837;
+  color:#f6fdf7;
+}
+.vault-feature h2{font-family:Georgia,serif;font-size:clamp(1.8rem,3.5vw,3rem);letter-spacing:-.045em;font-weight:500;line-height:1.08;margin:0}
+.vault-feature p{color:#d3e7da;max-width:38ch;margin:10px 0 21px;line-height:1.5}
+.vault-feature-action{background:#e4f4e7;border-color:#e4f4e7;color:#193d2d}
+.vault-feature-action:hover:not(:disabled){background:#fff}
+.vault-feature-visual{display:flex;align-items:center;justify-content:center;gap:clamp(6px,1.25vw,18px);color:#a9cdb4}
+.vault-feature-visual>svg{flex-shrink:0}
+.vault-feature-visual>span{
+  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;
+  width:clamp(66px,7vw,100px);height:85px;
+  border:1px solid #84ad9070;border-radius:12px;background:#c8edd115;color:#e2f3e6;
+}
+.vault-feature-visual>span.vault-feature-sealed{color:#153f2d;background:#c9edd3;border-color:#d5f6df}
+.vault-feature-visual small{font-size:.7rem;font-weight:650;white-space:nowrap}
+.vault-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.vault-shortcuts>button{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:11px;
+  padding:14px;text-align:left;background:var(--dash-surface);border:1px solid var(--dash-border);border-radius:12px;
+}
+.vault-shortcuts>button:hover:not(:disabled){background:#f8fcf8;border-color:#a9ccaf}
+.vault-shortcuts strong,.vault-shortcuts small{display:block}
+.vault-shortcuts strong{font-size:.92rem;line-height:1.35}
+.vault-shortcuts small{margin-top:3px;font-size:.78rem;font-weight:500;line-height:1.4;color:var(--dash-muted)}
+.vault-shortcut-arrow{color:var(--dash-accent);justify-self:end}
+.vault-tool-icon,.vault-event-icon{
+  display:grid;place-items:center;flex-shrink:0;width:40px;height:40px;
+  border-radius:10px;background:var(--dash-wash);color:var(--dash-accent);
+}
+.vault-event-icon{width:29px;height:29px;border-radius:8px}
+.vault-overview-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(250px,1fr);gap:14px;align-items:start}
+.vault-panel{background:var(--dash-surface);border:1px solid var(--dash-border);border-radius:13px;min-width:0;overflow:hidden}
+.vault-panel h2{font-size:1.08rem;letter-spacing:-.018em;margin:0}
+.vault-panel-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:18px 20px}
+.vault-panel-heading p{margin-top:4px;font-size:.84rem}
+.vault-search{display:flex;align-items:center;gap:6px;border:1px solid #cbdacf;background:#fbfdfb;border-radius:8px;color:var(--dash-accent);padding:3px 4px 3px 9px;max-width:100%}
+.vault-search input{border:0;background:transparent;margin:0;padding:5px 2px;width:clamp(104px,12vw,170px);min-width:0;font-size:.83rem}
+.vault-search input:focus-visible{outline:none}
+.vault-search:focus-within{outline:2px solid var(--dash-accent);outline-offset:2px}
+.vault-search input::-webkit-search-cancel-button{appearance:none}
+.vault-search button{border:0;background:transparent;padding:5px 7px;line-height:1.35;font-size:.78rem;white-space:nowrap;color:var(--dash-accent)}
+.vault-search button:hover:not(:disabled){background:var(--dash-wash)}
+.vault-activity thead{background:#f2f7f3}
+.vault-activity th,.vault-activity td{padding:9px 20px;border-color:#e7eee8}
+.vault-activity th{font-weight:700;font-size:.77rem;color:#40584d}
+.vault-activity tr:last-child td{border-bottom:0}
+.vault-activity td{font-size:.85rem}
+.vault-event{display:flex;align-items:center;gap:8px;font-weight:620;min-width:130px}
+.vault-activity time{white-space:nowrap;color:var(--dash-muted)}
+.vault-table-message{padding:16px 20px;margin:0;color:var(--dash-muted);border-top:1px solid var(--dash-border);font-size:.9rem}
+.vault-security-summary{padding:19px 20px}
+.vault-security-summary>.vault-tool-icon{margin-bottom:12px}
+.vault-security-summary dl{display:grid;gap:0;margin:12px 0}
+.vault-security-summary dl div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #e8efe9;font-size:.83rem}
+.vault-security-summary dd{margin:0}
+.vault-status{background:#eff1ef;border:1px solid #e1e7e2;color:#4c5d53;border-radius:999px;padding:3px 7px;display:inline-flex;align-items:center;gap:4px;font-weight:650;line-height:1.3;font-size:.72rem;white-space:nowrap}
+.vault-status.is-active{background:#e7f5eb;border-color:#cce5d3;color:#17583d}
+.vault-manage{padding:6px 0;color:var(--dash-accent);border:0;background:none;justify-content:flex-start}
+.vault-manage:hover:not(:disabled){background:transparent;text-decoration:underline}
+.vault-settings-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.25fr);gap:15px;align-items:start}
+.vault-profile{padding:23px}
+.vault-avatar,.top-avatar{display:grid;place-items:center;border-radius:50%;background:#d9ede0;color:#1e573f;font-weight:750}
+.vault-avatar{width:50px;height:50px;font-size:1.35rem;margin-bottom:12px}
+.top-avatar{width:30px;height:30px;flex-shrink:0;letter-spacing:0}
+.account-name{max-width:21ch}
+@media(max-width:620px){.account-name{max-width:13ch}}
+.vault-profile p{overflow-wrap:anywhere;color:var(--dash-muted);margin:5px 0 8px;font-size:.88rem}
+.vault-profile h2{overflow-wrap:anywhere}
+.vault-username{color:var(--dash-accent);font-size:.83rem;font-weight:650;overflow-wrap:anywhere}
+.vault-setting-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;border-top:1px solid #e6eee8;padding:15px 20px}
+.vault-setting-row h3{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:.92rem;margin:0}
+.vault-setting-row p{margin:5px 0 0;font-size:.82rem;color:var(--dash-muted);line-height:1.45}
+.vault-setting-row button{font-size:.83rem}
+.vault-settings-form{padding:15px 20px 17px;border-top:1px solid #e5eee7;background:#f7faf7}
+.vault-settings-form input{max-width:430px;background:#fff}
+.vault-form-hint{color:var(--dash-muted);font-size:.8rem;margin:-8px 0 13px}
+.vault-form-actions{display:flex;flex-wrap:wrap;gap:8px}
+.vault-settings-notice{margin:0 20px 12px}
+@media(max-width:1020px){
+  .vault-overview-grid,.vault-settings-grid{grid-template-columns:minmax(0,1fr)}
+  .vault-shortcuts>button{grid-template-columns:auto minmax(0,1fr);padding:12px}
+  .vault-shortcut-arrow{display:none}
+}
+@media(max-width:730px){
+  .vault-feature{grid-template-columns:minmax(0,1fr)}
+  .vault-feature-visual{justify-content:flex-start;margin-top:3px}
+  .vault-feature-visual>span{height:68px}
+}
+@media(max-width:620px){
+  .workspace-dashboard{padding-top:22px}
+  .vault-dashboard{gap:14px}
+  .vault-shortcuts{grid-template-columns:minmax(0,1fr);gap:8px}
+  .vault-shortcuts>button{grid-template-columns:auto minmax(0,1fr) auto}
+  .vault-shortcut-arrow{display:block}
+  .vault-activity th,.vault-activity td,.vault-panel-heading,.vault-setting-row{padding-left:13px;padding-right:13px}
+  .vault-activity time{white-space:normal}
+  .vault-setting-row{grid-template-columns:auto minmax(0,1fr)}
+  .vault-setting-row button{grid-column:2;justify-self:start;max-width:100%}
+  .account .top-avatar{display:none}
+}
