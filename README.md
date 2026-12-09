@@ -36,14 +36,30 @@ In a second terminal at the project root, run `npm run dev` and open the localho
 
 ## Standalone text and file encryption
 
-Open **Encrypt & Decrypt** from the sidebar. Choose **Text** to produce a copyable BRV-TEXT-1 value or **File** to download an encrypted .brvf file. This workspace runs entirely in the browser. Text is limited to 16 KiB and input files to 4 MiB.
+Open **Encrypt & Decrypt** from the sidebar. Choose **Encrypt** or **Decrypt**, the key type, and **Text** or **File**.
 
-1. Paste the recipient's Vault public key or choose **Generate RSA key pair**. Save the generated private key before leaving the page.
-2. Encrypt your text or file. Copy the complete encrypted text or download the .brvf file.
-3. Switch to **Decrypt**, paste the encrypted text or upload the file, and provide the matching private key. Decrypted files download with their original filename.
-4. For SHA-256 fingerprints, open the separate **Hash Desk**.
+### Secret key k (default)
 
-Standalone text and file envelopes use distinct app-specific format markers and authenticated contexts. A generic RSA tool cannot open them with its ordinary RSA operation. A compatible decoder with the format specification and the correct private key can decrypt them.
+1. Type a secret key **k** (at least 8 characters) and confirm it.
+2. **Text** gives a copyable `BRVK-TEXT-1.` value. **File** encrypts any format (images, PDF, Word, ZIP, binaries, up to 4 MiB) into `name.ext.brvk`.
+3. Switch to **Decrypt**, paste the text or choose the `.brvk` file, and type the same k. The original text, or the original file with its original name and exact bytes, comes back. A wrong k, or any changed byte, is rejected and nothing is decrypted.
+
+How it works (`src/secret-crypto.js`):
+
+1. **Key stretching:** PBKDF2-SHA256 with 310,000 rounds turns k, a random 16-byte salt, and an application-only pepper into a 256-bit AES key and a 256-bit BRV-layer key.
+2. **BRV mask:** the data is XOR-masked with a keystream made from the BRV-layer key.
+3. **AES-256-GCM:** symmetric authenticated encryption with a random 12-byte IV. The BRVK header is bound as additional data.
+4. **BRV shuffle:** the ciphertext is byte-shuffled in 256-byte blocks with a keyed Fisher-Yates permutation and wrapped in the private `BRVK` header (magic, version, type, salt, IV).
+
+Because of the pepper, mask, shuffle, and private header, a standard AES or PBKDF2 tool cannot decrypt the output even when given the exact key k. `tests/secret-crypto.test.js` checks this, along with text and binary round trips, wrong keys, and tampering. The key k never leaves the browser.
+
+### RSA key pair
+
+Paste the recipient's Vault public key or choose **Generate RSA key pair**, then encrypt. Decrypt with the matching private key. Text becomes `BRV-TEXT-1` and files become `.brvf`. RSA-OAEP wraps a fresh AES-256-GCM key.
+
+### Hash Desk
+
+**Hash Desk** is a separate page that computes SHA-256 or SHA-512 for text or a file and compares the result with a reference value.
 
 ## Account security demo
 
@@ -51,15 +67,20 @@ After `npm install` (adds the `qrcode` package) run `php artisan migrate` once m
 
 - **Username and password.** New accounts choose a username. Sign in with the username or email.
 - **Password rules.** At least 12 characters with an uppercase letter, a lowercase letter, a number, and a symbol. The server also rejects passwords found in known data breaches (Have I Been Pwned range check: only the first 5 characters of the SHA-1 hash leave the server). Passwords are hashed with bcrypt by Laravel. The forms show each rule live.
-- **Email verification.** Registration sends a signed confirmation link that expires after 60 minutes. Until the email is confirmed the account can only resend the link or sign out.
-- **Required authenticator 2FA.** Every account must set up an authenticator app (Google Authenticator, Microsoft Authenticator, Authy, ...) before it can use the vault. Scan the QR code or type the setup key, then confirm a six-digit code. Every later sign-in needs the password and a fresh code. Codes cannot be reused. Changing the password, setting a username, or replacing the authenticator also needs a fresh code. A password reset leaves 2FA in place, so an email account alone cannot take over the vault account.
+- **Smooth sign-in.** Sign-in is two steps: password, then a six-digit code in one large box that submits by itself when the sixth digit is typed. A brand-new account (or an older account without an authenticator) sees the QR code right inside that second step, so registration flows straight into authenticator setup without asking for the password again. The vault creates no signed-in session until the code is correct.
+- **Email verification.** Registration also sends a signed confirmation link that expires after 60 minutes. After the authenticator step the page waits for the confirmation and moves on by itself once the link is opened (it checks every five seconds).
+- **Required authenticator 2FA.** Every account must use an authenticator app (Google Authenticator, Microsoft Authenticator, Authy, ...). Scan the QR code or type the setup key, then confirm a six-digit code. Every later sign-in needs the password and a fresh code. Codes cannot be reused. Changing the password, setting a username, or replacing the authenticator also needs a fresh code. A password reset leaves 2FA in place, so an email account alone cannot take over the vault account.
 - **Lost phone.** An administrator runs `php artisan vault:reset-2fa user@example.com`. The user signs in and enrolls a new authenticator.
-- **Failed sign-in timeout.** Three wrong passwords, or three wrong 2FA codes, block that account and IP for five minutes. Three wrong 2FA codes also cancel the half-finished sign-in. The response shows the remaining time.
+- **Failed sign-in timeout.** Three wrong passwords, or three wrong 2FA codes, block that account and IP for five minutes. Each wrong try says how many attempts are left, and the lockout shows a live countdown with the button disabled. Three wrong 2FA codes also cancel the half-finished sign-in. Failed attempts appear in the sign-in history with device and IP.
 - **Password change.** **Dashboard → Account security → Change password** needs the current password, a new password that meets the rules, and a 2FA code. Other sessions are signed out.
 - **Password recovery.** Choose **Forgot password?** and enter the account email. The reset link is single-use and expires after 30 minutes. Resetting the password signs out every session.
-- **New-device alert.** A successful sign-in from an unrecognized browser sends an email and adds a searchable event.
+- **Password rules on screen.** A strength bar and a live checklist (length, upper and lower case, number, symbol, does not contain the username) fill in as you type.
+- **New-device alert.** A successful sign-in from an unrecognized browser sends an email naming the browser, operating system, IP address, and time, and adds a searchable event.
+- **Signed-in devices.** The Dashboard lists every browser that is signed in right now (for example "Chrome on Windows" or "Chrome on Android"), with IP address and last activity, and marks **This device**. **Sign out** ends that device's session on the server immediately; **Sign out all other devices** ends all but the current one. The browser only ever sees a SHA-256 hash of each session id.
+- **Sign-in history and live search.** The history table shows each event with its device and IP, failed attempts in red. Search by event, device, or IP; results update as you type (the admin account search works the same way).
 - **Admin dashboard.** Make an account an administrator with `php artisan vault:make-admin user@example.com` (add `--revoke` to remove it). Administrators get an **Admin** tab on the Dashboard that searches all accounts by name, username, or email and shows email-verification, 2FA, and last sign-in status. The API checks the admin flag on every request.
 - **Email delivery.** `MAIL_MAILER=log` writes verification links, reset links, and alerts to `backend/storage/logs/laravel.log`. For real inbox delivery set `MAIL_MAILER=smtp` and fill in the SMTP values in `backend/.env` (see the Gmail example in `.env.example`), set `FRONTEND_URL` to the user-facing origin, and restart Laravel.
+- **Session hardening.** Session and device cookies are HttpOnly and SameSite=Lax, and become Secure automatically when the site is served over HTTPS (HSTS is sent too). The session id is regenerated at sign-in. Sessions expire after 15 minutes without a request (`SESSION_LIFETIME=15`), and the browser signs out after 15 minutes without mouse, keyboard, or touch input, with a 60-second warning. Every API input is validated on the server.
 - **Request protection.** Laravel binds every query value as a parameter (SQL injection), requires CSRF tokens for writes, and serves JSON with restrictive security headers. React renders user text as text (XSS). All authentication routes are rate-limited.
 
 ## Format and security model

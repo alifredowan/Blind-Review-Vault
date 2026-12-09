@@ -124,3 +124,17 @@
   .vault-setting-row button{grid-column:2;justify-self:start;max-width:100%}
   .account .top-avatar{display:none}
 }
+.vault-devices{margin-top:14px}
+.vault-device-list{list-style:none;margin:0;padding:4px 20px 14px}
+.vault-device-list li{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #e7eee8}
+.vault-device-list li:last-child{border-bottom:0}
+.vault-device-list li.is-current .vault-tool-icon{background:#dff1e4}
+.vault-device-text{flex:1;min-width:0;display:grid;gap:2px}
+.vault-device-text strong{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.92rem}
+.vault-device-text small{color:var(--dash-muted);font-size:.8rem;overflow-wrap:anywhere}
+.vault-danger{border-color:#e3b9b0;color:#a23b28;font-size:.82rem;padding:.45rem .7rem}
+.vault-danger:hover:not(:disabled){background:#fbecea}
+.vault-device-cell{font-size:.82rem}
+.vault-device-cell small{display:block;color:var(--dash-muted);font-size:.75rem}
+.vault-activity tr.is-failed .vault-event{color:#a23b28}
+.vault-activity tr.is-failed .vault-event-icon{background:#fbecea;color:#a23b28}

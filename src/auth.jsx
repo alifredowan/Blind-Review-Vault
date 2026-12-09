@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Archive, ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
-import { PasswordRules, passwordProblem, TwoFactorStep, VerifyEmailStep } from './account-setup.jsx';
+import { Archive, ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck, Smartphone } from 'lucide-react';
+import {
+  CodeInput, PasswordRules, passwordProblem, QrCode, TwoFactorStep, useCountdown, VerifyEmailStep,
+} from './account-setup.jsx';
 
 export async function authRequest(path, method = 'GET', csrfToken, data) {
   const headers = { Accept: 'application/json' };
@@ -21,7 +23,11 @@ export async function authRequest(path, method = 'GET', csrfToken, data) {
   if (!response.ok || !result) {
     if (response.status === 419) throw new Error('Your session expired. Try again to start a new session.');
     const messages = Object.values(result?.errors ?? {}).flat();
-    throw new Error(messages[0] || result?.message || 'The vault could not complete the request. Try again.');
+    const error = new Error(messages[0] || result?.message || 'The vault could not complete the request. Try again.');
+    error.status = response.status;
+    error.retryAfter = result?.retryAfter;
+    error.attemptsLeft = result?.attemptsLeft;
+    throw error;
   }
   return result;
 }
@@ -37,12 +43,11 @@ export function AuthGate({ children }) {
     } : null;
   });
 
-  async function refresh() {
-    setLoading(true);
-    setProblem('');
+  async function refresh({ quiet = false } = {}) {
+    if (!quiet) { setLoading(true); setProblem(''); }
     try { setSession(await authRequest('session')); }
-    catch (error) { setProblem(error.message); }
-    finally { setLoading(false); }
+    catch (error) { if (!quiet) setProblem(error.message); }
+    finally { if (!quiet) setLoading(false); }
   }
 
   const [verifiedNotice] = useState(() => {
@@ -59,7 +64,7 @@ export function AuthGate({ children }) {
     const fresh = await authRequest('session');
     const result = await authRequest(mode, 'POST', fresh.csrfToken, data);
     if (mode === 'reset-password') {
-      setSession({ ...fresh, user: null, challenge: false });
+      setSession({ ...fresh, user: null, challenge: false, setup: null });
       return result.message;
     }
     if (mode === 'forgot-password') return result.message;
@@ -76,7 +81,9 @@ export function AuthGate({ children }) {
   }
 
   const user = session?.user;
-  if (user && !resetLink && user.emailVerified && user.twoFactor) return children({ ...session, logout, onExpired: refresh });
+  if (user && !resetLink && user.emailVerified && user.twoFactor) {
+    return children({ ...session, logout, onExpired: () => refresh({ quiet: true }) });
+  }
 
   return <div className="auth-layout">
     <aside className="auth-cover">
@@ -85,16 +92,16 @@ export function AuthGate({ children }) {
         <span className="auth-seal"><LockKeyhole size={38} aria-hidden="true" /></span>
         <h1>Coursework review</h1>
         <p>Seal a submission for your panel, then open it with the matching private key.</p>
-        <div className="auth-protocol"><ShieldCheck size={18} /> RSA-OAEP and AES-GCM</div>
+        <div className="auth-protocol"><ShieldCheck size={18} /> Password + authenticator app</div>
       </div>
     </aside>
     <main className="auth-main">
-      {loading ? <p role="status">Connecting to the vault…</p> :
-        problem ? <section className="auth-form"><h2>Connect to the vault</h2><p role="alert">{problem}</p><button onClick={refresh}>Retry connection</button></section> :
+      {loading ? <p role="status" className="auth-loading">Connecting to the vault…</p> :
+        problem ? <section className="auth-form"><h2>Connect to the vault</h2><p role="alert">{problem}</p><button onClick={() => refresh()}>Retry connection</button></section> :
         user && !resetLink && !user.emailVerified ? <VerifyEmailStep user={user} csrfToken={session.csrfToken} onRefresh={refresh} onLogout={logout} /> :
-        user && !resetLink ? <TwoFactorStep csrfToken={session.csrfToken} onRefresh={refresh} onLogout={logout} /> :
-        <AuthForm onSubmit={authenticate} challenge={session?.challenge} resetLink={resetLink} clearReset={() => setResetLink(null)}
-          initialNotice={verifiedNotice} />}
+        user && !resetLink ? <TwoFactorStep csrfToken={session.csrfToken} onRefresh={() => refresh({ quiet: true })} onLogout={logout} /> :
+        <AuthForm onSubmit={authenticate} challenge={session?.challenge} setup={session?.setup} resetLink={resetLink}
+          clearReset={() => setResetLink(null)} initialNotice={verifiedNotice} />}
     </main>
   </div>;
 }
@@ -115,36 +122,51 @@ function LoginPasswordField() {
   </>;
 }
 
-function AuthForm({ onSubmit, challenge, resetLink, clearReset, initialNotice }) {
+function AuthForm({ onSubmit, challenge, setup, resetLink, clearReset, initialNotice }) {
   const [screen, setScreen] = useState(resetLink ? 'reset-password' : 'login');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(initialNotice || '');
   const [password, setPassword] = useState('');
+  const [username, setUsername] = useState('');
+  const [code, setCode] = useState('');
+  const [locked, lockFor] = useCountdown();
   const mode = challenge && !resetLink ? 'challenge' : screen;
   const registering = mode === 'register';
   const resetting = mode === 'reset-password';
   const newPassword = registering || resetting;
   const recovery = mode === 'forgot-password';
+  const enrolling = mode === 'challenge' && !!setup;
   const titles = {
-    'login': 'Sign in to the vault', 'register': 'Create an account', 'challenge': 'Verify your sign-in',
+    'login': 'Welcome back', 'register': 'Create an account',
+    'challenge': enrolling ? 'Set up your authenticator' : 'One more step',
     'forgot-password': 'Recover your account', 'reset-password': 'Choose a new password',
   };
 
-  async function submit(event) {
-    event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.currentTarget));
+  async function send(data) {
     setError('');
     setNotice('');
-    if (newPassword && passwordProblem(data.password)) { setError(passwordProblem(data.password)); return; }
     setBusy(true);
     try {
       const message = await onSubmit(mode, resetting ? { ...data, token: resetLink.token } : data);
       if (message) setNotice(message);
       if (resetting) { clearReset(); setScreen('login'); }
     } catch (failure) {
-      setError(failure.message);
+      if (failure.retryAfter) { lockFor(failure.retryAfter); setError(''); }
+      else setError(failure.message);
+      setCode('');
     } finally { setBusy(false); }
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    if (newPassword) {
+      const problem = passwordProblem(data.password, data.username);
+      if (problem) { setError(problem); return; }
+      if (data.password !== data.password_confirmation) { setError('The two passwords are different.'); return; }
+    }
+    void send(data);
   }
 
   async function switchTo(next) {
@@ -156,39 +178,52 @@ function AuthForm({ onSubmit, challenge, resetLink, clearReset, initialNotice })
     }
     if (resetLink) clearReset();
     setPassword('');
+    setCode('');
     setScreen(next);
   }
 
-  return <form key={mode} className="auth-form" onSubmit={submit}>
-    <div className="auth-form-icon"><KeyRound size={23} aria-hidden="true" /></div>
+  const blocked = busy || locked > 0;
+
+  return <form key={mode} className="auth-form auth-animate" onSubmit={submit}>
+    <div className="auth-form-icon">{mode === 'challenge' ? <Smartphone size={23} aria-hidden="true" /> : <KeyRound size={23} aria-hidden="true" />}</div>
     <h2>{titles[mode]}</h2>
-    {mode === 'challenge' && <p className="muted">Enter the six-digit code from your authenticator app. Three wrong codes lock sign-in for five minutes.</p>}
-    {mode === 'login' && <p className="muted">Use your account to access the review workspace.</p>}
-    {error && <p className="notice error" role="alert">{error}</p>}
+    {mode === 'login' && <p className="muted">Sign in with your username or email. Two-factor authentication keeps your workspace safe.</p>}
+    {mode === 'register' && <p className="muted">It takes a minute. Next you will link an authenticator app.</p>}
+    {mode === 'challenge' && !enrolling && <p className="muted">Open your authenticator app and type the 6-digit code it shows.</p>}
+    {enrolling && <>
+      <p className="muted">Two-factor authentication is required. Scan this with Google Authenticator, Microsoft Authenticator, or Authy.</p>
+      <QrCode value={setup.uri} />
+      <p className="totp-key mono" aria-label="Setup key">{setup.secret.match(/.{1,4}/g).join(' ')}</p>
+      <p className="muted totp-hint">Can't scan? Add the key above as a time-based account.</p>
+    </>}
+    {locked > 0 ? <p className="notice error" role="alert">Too many tries. Take a breath and try again in {locked} s.</p> :
+      error && <p className="notice error" role="alert">{error}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {registering && <>
-      <label>Display name<input name="name" autoComplete="name" maxLength={100} required /></label>
-      <label>Username<input name="username" autoComplete="username" minLength={3} maxLength={32} pattern="[A-Za-z0-9_]+" required /></label>
+      <label>Display name<input name="name" autoComplete="name" maxLength={100} required autoFocus /></label>
+      <label>Username<input name="username" autoComplete="username" minLength={3} maxLength={32} pattern="[A-Za-z0-9_]+" required
+        title="3 to 32 letters, numbers, or _" onChange={(event) => setUsername(event.target.value)} /></label>
     </>}
     {(registering || resetting || recovery) && <label>Email address<input name="email" type="email"
-      autoComplete="email" defaultValue={resetLink?.email} maxLength={254} required /></label>}
-    {mode === 'login' && <label>Username or email<input name="identifier" autoComplete="username" maxLength={254} required /></label>}
-    {mode === 'challenge' && <label>Verification code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required /></label>}
+      autoComplete="email" defaultValue={resetLink?.email} maxLength={254} required autoFocus={recovery || resetting} /></label>}
+    {mode === 'login' && <label>Username or email<input name="identifier" autoComplete="username" maxLength={254} required autoFocus /></label>}
+    {mode === 'challenge' && <CodeInput value={code} onChange={setCode} disabled={blocked}
+      onComplete={(value) => { if (!blocked) void send({ code: value }); }} />}
     {mode === 'login' && <LoginPasswordField />}
+    {newPassword && <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12}
+      maxLength={72} aria-describedby="password-help" required
+      onChange={(event) => setPassword(event.target.value)} /></label>}
     {newPassword && <>
-      <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12}
-        maxLength={72} aria-describedby="password-help" required
-        onChange={(event) => setPassword(event.target.value)} /></label>
-      <PasswordRules id="password-help" value={password} />
+      <PasswordRules id="password-help" value={password} username={registering ? username : ''} />
       <label>Confirm password<input name="password_confirmation" type="password" autoComplete="new-password" minLength={12} maxLength={72} required /></label>
     </>}
-    <button className="primary" disabled={busy}>{busy ? 'Please wait…' : ({
-      'login': 'Sign in', 'register': 'Create account', 'challenge': 'Verify code',
+    <button className="primary" disabled={blocked || (mode === 'challenge' && code.length !== 6)}>{busy ? (mode === 'challenge' ? 'Checking…' : 'Please wait…') : ({
+      'login': 'Sign in', 'register': 'Create account', 'challenge': enrolling ? 'Verify and finish' : 'Verify',
       'forgot-password': 'Send reset link', 'reset-password': 'Reset password',
-    })[mode]} <ArrowRight size={17} /></button>
+    })[mode]} {!busy && <ArrowRight size={17} />}</button>
     <div className="auth-switch">
       {mode === 'login' ? <>
-        <button className="text-button" type="button" disabled={busy} onClick={() => switchTo('register')}>Create an account</button>
+        <button className="text-button" type="button" disabled={busy} onClick={() => switchTo('register')}>New here? Create an account</button>
         <button className="text-button" type="button" disabled={busy} onClick={() => switchTo('forgot-password')}>Forgot password?</button>
       </> : <button className="text-button" type="button" disabled={busy} onClick={() => switchTo('login')}>Back to sign in</button>}
     </div>

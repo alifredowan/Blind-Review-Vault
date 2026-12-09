@@ -11,11 +11,14 @@ use Throwable;
 
 class AccountActivity
 {
-    public static function record(User $user, string $event): void
+    public static function record(User|int $user, string $event, ?Request $request = null): void
     {
+        $request ??= request();
         DB::table('account_activity')->insert([
-            'user_id' => $user->id,
+            'user_id' => $user instanceof User ? $user->id : $user,
             'event' => $event,
+            'device' => DeviceName::from($request?->userAgent()),
+            'ip' => $request?->ip(),
             'created_at' => now(),
         ]);
     }
@@ -27,22 +30,25 @@ class AccountActivity
             $token = bin2hex(random_bytes(32));
         }
 
+        $label = DeviceName::from($request->userAgent());
         $device = [
             'user_id' => $user->id,
             'token_hash' => hash('sha256', $token),
         ];
-        $new = DB::table('account_devices')->insertOrIgnore($device + ['last_seen_at' => now()]) === 1;
+        $seen = ['last_seen_at' => now(), 'label' => $label, 'ip' => $request->ip()];
+        $new = DB::table('account_devices')->insertOrIgnore($device + $seen + ['first_seen_at' => now()]) === 1;
         if (!$new) {
-            DB::table('account_devices')->where($device)->update(['last_seen_at' => now()]);
+            DB::table('account_devices')->where($device)->update($seen);
         }
 
         Cookie::queue('vault_device', $token, 60 * 24 * 90);
-        self::record($user, $new ? 'New device sign-in' : 'Sign-in');
+        self::record($user, $new ? 'New device sign-in' : 'Sign-in', $request);
 
         if ($new) {
             try {
                 $time = now()->utc()->format('Y-m-d H:i:s').' UTC';
-                Mail::raw("Your Blind Review Vault account signed in from a new browser on {$time}. If this was unexpected, reset your password.", function ($message) use ($user) {
+                $ip = $request->ip();
+                Mail::raw("Hello {$user->name},\n\nYour Blind Review Vault account just signed in on a new device.\n\nDevice: {$label}\nIP address: {$ip}\nTime: {$time}\n\nIf this was not you, open Dashboard > Signed-in devices to sign that device out, then reset your password.", function ($message) use ($user) {
                     $message->to($user->email)->subject('Blind Review Vault new device sign-in');
                 });
             } catch (Throwable $exception) {

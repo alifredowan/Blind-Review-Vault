@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Support\AccountActivity;
+use App\Support\DeviceName;
 use App\Support\EmailVerification;
 use App\Support\Totp;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -25,11 +26,16 @@ class AccountController extends Controller
         $filter = trim($input['q'] ?? '');
         $query = DB::table('account_activity')->where('user_id', $request->user()->id);
         if ($filter !== '') {
-            $query->whereRaw('position(lower(?) in lower(event)) > 0', [$filter]);
+            // Bound parameters only: the search text never becomes part of the SQL.
+            $query->where(function ($where) use ($filter) {
+                foreach (['event', 'device', 'ip'] as $column) {
+                    $where->orWhereRaw('position(lower(?) in lower(coalesce('.$column.', \'\'))) > 0', [$filter]);
+                }
+            });
         }
 
         return response()->json([
-            'activity' => $query->orderByDesc('id')->limit(30)->get(['id', 'event', 'created_at']),
+            'activity' => $query->orderByDesc('id')->limit(30)->get(['id', 'event', 'device', 'ip', 'created_at']),
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -59,7 +65,8 @@ class AccountController extends Controller
         $user = $request->user();
         $this->checkPassword($request, $user);
         $input = $request->validate([
-            'new_password' => ['required', 'string', 'max:72', 'confirmed', 'different:password', PasswordRule::defaults()],
+            'new_password' => ['required', 'string', 'max:72', 'confirmed', 'different:password', PasswordRule::defaults(),
+                AuthController::notContaining($user->username, 'username')],
         ]);
         $this->checkCode($request, $user);
 
@@ -167,6 +174,56 @@ class AccountController extends Controller
         }
 
         return response()->json(['message' => 'A new confirmation link was sent to '.$user->email.'.']);
+    }
+
+    public function devices(Request $request): JsonResponse
+    {
+        $input = $request->validate(['q' => 'nullable|string|max:64']);
+        $filter = strtolower(trim($input['q'] ?? ''));
+        $current = $request->session()->getId();
+        $lifetime = (int) config('session.lifetime') * 60;
+
+        $devices = DB::table('sessions')->where('user_id', $request->user()->id)
+            ->where('last_activity', '>=', time() - $lifetime)
+            ->orderByDesc('last_activity')->get(['id', 'ip_address', 'user_agent', 'last_activity'])
+            ->map(fn ($row) => [
+                // The real session id stays on the server; the browser only sees its hash.
+                'key' => hash('sha256', $row->id),
+                'label' => DeviceName::from($row->user_agent),
+                'ip' => $row->ip_address,
+                'lastActive' => date(DATE_ATOM, (int) $row->last_activity),
+                'current' => hash_equals($row->id, $current),
+            ])
+            ->filter(fn ($device) => $filter === '' || str_contains(strtolower($device['label'].' '.$device['ip']), $filter))
+            ->values();
+
+        return response()->json(['devices' => $devices])->header('Cache-Control', 'no-store');
+    }
+
+    public function signOutDevice(Request $request): JsonResponse
+    {
+        $input = $request->validate(['key' => 'required|string|size:64']);
+        $user = $request->user();
+        $current = $request->session()->getId();
+        abort_if(hash_equals(hash('sha256', $current), $input['key']), 422, 'Use Sign out to end this session.');
+
+        $target = DB::table('sessions')->where('user_id', $user->id)->pluck('id')
+            ->first(fn ($id) => hash_equals(hash('sha256', $id), $input['key']));
+        abort_unless($target !== null, 404, 'That device is already signed out.');
+
+        DB::table('sessions')->where('user_id', $user->id)->where('id', $target)->delete();
+        AccountActivity::record($user, 'Signed out another device');
+
+        return response()->json(['message' => 'The device was signed out.']);
+    }
+
+    public function signOutOthers(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $this->revokeOtherSessions($request, $user);
+        AccountActivity::record($user, 'Signed out all other devices');
+
+        return response()->json(['message' => 'All other devices were signed out.']);
     }
 
     private function checkCode(Request $request, User $user): void

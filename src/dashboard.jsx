@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, CircleUserRound, Clock3, FilePlus2,
-  FileText, FlaskConical, Hash, KeyRound, LockKeyhole, MailCheck, Monitor, Search, Settings2, ShieldCheck, Users, X,
+  FileText, FlaskConical, Hash, KeyRound, LockKeyhole, LogOut, MailCheck, Monitor, Search, Settings2, ShieldAlert, ShieldCheck, Smartphone, Users, X,
 } from 'lucide-react';
 import { authRequest } from './auth.jsx';
 import { PasswordRules, passwordProblem } from './account-setup.jsx';
@@ -24,7 +24,21 @@ const eventIcons = {
   'Two-factor authentication disabled': ShieldCheck,
   'Authenticator removed': ShieldCheck,
   'Email verified': MailCheck,
+  'Signed out another device': LogOut,
+  'Signed out all other devices': LogOut,
+  'Failed sign-in: wrong password': ShieldAlert,
+  'Failed sign-in: wrong 2FA code': ShieldAlert,
 };
+
+/** Runs a search as the user types, once typing pauses. */
+function useLiveSearch(query, search) {
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return undefined; }
+    const timer = setTimeout(() => { void search(query.trim()); }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+}
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -54,6 +68,7 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
   }
 
   useEffect(() => { void search(''); }, []);
+  useLiveSearch(query, search);
 
   return <div className="vault-dashboard">
     <div className="dashboard-heading">
@@ -107,13 +122,13 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
       <div className="vault-overview-grid">
         <section className="vault-panel vault-activity">
           <div className="vault-panel-heading">
-            <div><h2>Account activity</h2><p>Recent sign-ins and security changes.</p></div>
+            <div><h2>Sign-in history</h2><p>Sign-ins, failed attempts, and security changes. Search by event, device, or IP.</p></div>
             <form className="vault-search" role="search" onSubmit={(event) => {
               event.preventDefault();
               void search(query.trim());
             }}>
               <Search size={17} aria-hidden="true" />
-              <input aria-label="Search activity" placeholder="Search activity" type="search" value={query}
+              <input aria-label="Search activity" placeholder="Search events, devices, IPs" type="search" value={query}
                 onChange={(event) => setQuery(event.target.value)} maxLength={64} />
               {appliedQuery ? <button type="button" aria-label="Clear search" onClick={() => {
                 setQuery('');
@@ -125,12 +140,14 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
           {searchError ? <p role="alert" className="vault-table-message">{searchError}</p> : loading ?
             <p role="status" className="vault-table-message">Loading activity…</p> :
             activity.length ? <div className="table-scroll"><table>
-              <thead><tr><th scope="col">Event</th><th scope="col">Time</th></tr></thead>
+              <thead><tr><th scope="col">Event</th><th scope="col">Device</th><th scope="col">Time</th></tr></thead>
               <tbody>{activity.map((row) => {
                 const Icon = eventIcons[row.event] ?? Activity;
-                return <tr key={row.id}><td><span className="vault-event">
+                const failed = row.event.startsWith('Failed');
+                return <tr key={row.id} className={failed ? 'is-failed' : undefined}><td><span className="vault-event">
                   <span className="vault-event-icon"><Icon size={16} aria-hidden="true" /></span>{row.event}
-                </span></td><td><time dateTime={row.created_at}>{dateFormat.format(new Date(row.created_at))}</time></td></tr>;
+                </span></td><td className="vault-device-cell">{row.device || '—'}{row.ip ? <small>{row.ip}</small> : null}</td>
+                <td><time dateTime={row.created_at}>{dateFormat.format(new Date(row.created_at))}</time></td></tr>;
               })}</tbody>
             </table></div> : <p role="status" className="vault-table-message">
               {appliedQuery ? 'No activity matches your search.' : 'Your recent account activity will appear here.'}
@@ -150,6 +167,8 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
           </button>
         </section>
       </div>
+
+      <SignedInDevices csrfToken={csrfToken} onChange={() => void search(appliedQuery)} />
     </>}
   </div>;
 }
@@ -177,8 +196,8 @@ function AccountSettings({ user, csrfToken, onAccountChange }) {
   async function submit(event, path, success) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    if (path === 'account/password' && passwordProblem(data.new_password)) {
-      setError(passwordProblem(data.new_password));
+    if (path === 'account/password' && passwordProblem(data.new_password, user.username)) {
+      setError(passwordProblem(data.new_password, user.username));
       return;
     }
     setWorking(true);
@@ -226,7 +245,7 @@ function AccountSettings({ user, csrfToken, onAccountChange }) {
         <label>Current password<input name="password" type="password" autoComplete="current-password" maxLength={72} required /></label>
         <label>New password<input name="new_password" type="password" autoComplete="new-password" minLength={12} maxLength={72}
           required aria-describedby="vault-password-help" onChange={(event) => setNewPassword(event.target.value)} /></label>
-        <PasswordRules id="vault-password-help" value={newPassword} />
+        <PasswordRules id="vault-password-help" value={newPassword} username={user.username} />
         <label>Confirm new password<input name="new_password_confirmation" type="password" autoComplete="new-password"
           minLength={12} maxLength={72} required /></label>
         <VerificationCode />
@@ -303,6 +322,7 @@ function AdminPanel() {
   }
 
   useEffect(() => { void search(''); }, []);
+  useLiveSearch(query, search);
 
   return <section className="vault-panel vault-activity vault-admin">
     <div className="vault-panel-heading">
@@ -332,5 +352,70 @@ function AdminPanel() {
       </table></div> : <p role="status" className="vault-table-message">
         {applied ? 'No accounts match your search.' : 'No accounts yet.'}
       </p>}
+  </section>;
+}
+
+function SignedInDevices({ csrfToken, onChange }) {
+  const [devices, setDevices] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [working, setWorking] = useState('');
+
+  async function load() {
+    try {
+      setDevices((await authRequest('account/devices')).devices);
+      setError('');
+    } catch (failure) { setError(failure.message); }
+    finally { setLoading(false); }
+  }
+
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => { void load(); }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  async function signOut(path, data, key) {
+    setWorking(key);
+    setNotice('');
+    setError('');
+    try {
+      setNotice((await authRequest(path, 'POST', csrfToken, data)).message);
+      await load();
+      onChange();
+    } catch (failure) { setError(failure.message); }
+    finally { setWorking(''); }
+  }
+
+  const others = devices.filter((device) => !device.current).length;
+
+  return <section className="vault-panel vault-devices">
+    <div className="vault-panel-heading">
+      <div><h2>Signed-in devices</h2><p>Every browser that is signed in to your account right now.</p></div>
+      {others > 0 && <button type="button" className="vault-danger" disabled={!!working}
+        onClick={() => signOut('account/devices/sign-out-others', {}, 'all')}>
+        <LogOut size={15} aria-hidden="true" /> {working === 'all' ? 'Signing out…' : 'Sign out all other devices'}
+      </button>}
+    </div>
+    {notice && <p className="notice vault-settings-notice" role="status">{notice}</p>}
+    {error && <p className="notice error vault-settings-notice" role="alert">{error}</p>}
+    {loading ? <p role="status" className="vault-table-message">Loading devices…</p> :
+      <ul className="vault-device-list">
+        {devices.map((device) => {
+          const Icon = /Android|iPhone|iPad/.test(device.label) ? Smartphone : Monitor;
+          return <li key={device.key} className={device.current ? 'is-current' : undefined}>
+            <span className="vault-tool-icon"><Icon size={19} aria-hidden="true" /></span>
+            <span className="vault-device-text">
+              <strong>{device.label}{device.current && <span className="vault-status is-active">This device</span>}</strong>
+              <small>{device.ip} · active {dateFormat.format(new Date(device.lastActive))}</small>
+            </span>
+            {!device.current && <button type="button" className="vault-danger" disabled={!!working} aria-label={'Sign out ' + device.label}
+              onClick={() => signOut('account/devices/sign-out', { key: device.key }, device.key)}>
+              {working === device.key ? 'Signing out…' : 'Sign out'}
+            </button>}
+          </li>;
+        })}
+      </ul>}
   </section>;
 }

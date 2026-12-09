@@ -6,6 +6,7 @@ import { runEvaluation } from './evaluation.js';
 import { AuthGate } from './auth.jsx';
 import { Dashboard } from './dashboard.jsx';
 import { CryptoDesk } from './crypto-desk.jsx';
+import { IdleTimeout } from './idle.jsx';
 import { download, FilePicker } from './files.jsx';
 import './style.css';
 
@@ -52,6 +53,8 @@ function App({ user, csrfToken, logout, onExpired }) {
   const [hashFile, setHashFile] = useState();
   const [expected, setExpected] = useState('');
   const [digest, setDigest] = useState('');
+  const [hashAlg, setHashAlg] = useState('SHA-256');
+  const hexLength = hashAlg === 'SHA-512' ? 128 : 64;
   const [evaluation, setEvaluation] = useState(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null);
@@ -106,13 +109,14 @@ function App({ user, csrfToken, logout, onExpired }) {
   const descriptions = [
     'Prepare an anonymous submission and seal it for your review panel.',
     'Open a sealed submission locally with the matching panel key.',
-    'Generate a SHA-256 fingerprint for text or a file, then compare it with a reference.',
+    'Generate a SHA-256 or SHA-512 fingerprint for text or a file, then compare it with a reference.',
     'Verify cryptographic behavior with controlled scenarios and repeatable measurements.',
     'Review account activity and manage sign-in protection.',
-    'Encrypt and decrypt text or files locally with your RSA keys.',
+    'Encrypt and decrypt text or files locally with a secret key k or an RSA key pair.',
   ];
 
   return <div className="shell">
+    <IdleTimeout onTimeout={() => logout().catch(() => onExpired())} />
     <aside className="sidebar">
       <div className="brand"><div className="brand-icon"><Archive size={22} /></div><div>Blind Review<br /><strong>Vault</strong></div></div>
       <nav aria-label="Vault sections">
@@ -224,19 +228,27 @@ function App({ user, csrfToken, logout, onExpired }) {
             event.preventDefault();
             task(async () => {
               if (hashFile?.size > maxFile) throw new Error('Select a file of 4 MiB or smaller.');
-              setDigest(await sha256(hashFile ? await hashFile.arrayBuffer() : hashText));
+              const input = hashFile ? await hashFile.arrayBuffer() : hashText;
+              if (hashAlg === 'SHA-256') { setDigest(await sha256(input)); return; }
+              const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+              const value = new Uint8Array(await crypto.subtle.digest(hashAlg, bytes));
+              setDigest(Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join(''));
             });
           }}>
             <CardTitle icon={Hash}>Fingerprint input</CardTitle>
             <label>Text<textarea value={hashText} disabled={!!hashFile} rows={5} onChange={(event) => { setHashText(event.target.value); setDigest(''); }} /></label>
             <FilePicker file={hashFile} label="Choose a file to hash" onChange={(file) => { setHashFile(file); setDigest(''); }} />
-            <button className="primary" disabled={busy}><Hash size={17} /> Generate SHA-256</button>
+            <div className="crypto-choice" role="group" aria-label="Hash algorithm">
+              {['SHA-256', 'SHA-512'].map((name) => <button type="button" key={name} aria-pressed={hashAlg === name}
+                onClick={() => { setHashAlg(name); setDigest(''); }}>{name}</button>)}
+            </div>
+            <button className="primary" disabled={busy}><Hash size={17} /> Generate {hashAlg}</button>
           </form>
           <section className="card">
             <CardTitle icon={Clipboard}>Compare fingerprints</CardTitle>
             <output className="digest mono" aria-live="polite">{digest || 'Generated digest appears here.'}</output>
-            <label>Reference SHA-256 (optional)<input className="mono" value={expected} maxLength={64} onChange={(event) => setExpected(event.target.value)} placeholder="Paste 64 hexadecimal characters" /></label>
-            {digest && expected && <p role="status">{!/^[a-f\d]{64}$/i.test(expected) ? 'Enter all 64 hexadecimal characters.' :
+            <label>Reference {hashAlg} (optional)<input className="mono" value={expected} maxLength={hexLength} onChange={(event) => setExpected(event.target.value.trim())} placeholder={'Paste ' + hexLength + ' hexadecimal characters'} /></label>
+            {digest && expected && <p role="status">{!new RegExp('^[a-f\\d]{' + hexLength + '}$', 'i').test(expected) ? 'Enter all ' + hexLength + ' hexadecimal characters.' :
               digest === expected.toLowerCase() ? 'Match · fingerprints are identical.' : 'Mismatch · fingerprints differ.'}</p>}
           </section>
         </div>}

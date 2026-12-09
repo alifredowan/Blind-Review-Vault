@@ -36,6 +36,9 @@ Route::prefix('api')->middleware(\App\Http\Middleware\SecurityHeaders::class)->g
             // Everything else requires both steps.
             Route::middleware(RequireTwoFactor::class)->group(function () {
                 Route::get('/account/activity', [AccountController::class, 'activity'])->middleware('throttle:60,1,vault-activity');
+                Route::get('/account/devices', [AccountController::class, 'devices'])->middleware('throttle:60,1,vault-devices');
+                Route::post('/account/devices/sign-out', [AccountController::class, 'signOutDevice'])->middleware('throttle:10,1,vault-device-signout');
+                Route::post('/account/devices/sign-out-others', [AccountController::class, 'signOutOthers'])->middleware('throttle:5,1,vault-device-signout-all');
                 Route::post('/account/password', [AccountController::class, 'password'])->middleware('throttle:5,1,vault-password-change');
                 Route::post('/account/username', [AccountController::class, 'username'])->middleware('throttle:5,1,vault-username');
                 Route::post('/account/2fa/replace', [AccountController::class, 'replace'])->middleware('throttle:5,1,vault-replace');

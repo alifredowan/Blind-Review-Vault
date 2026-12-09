@@ -87,11 +87,6 @@ progress::-moz-progress-bar{background:#236d50;border-radius:5px}
 .auth-form-icon{width:47px;height:47px;background:#e7f2e8;color:var(--accent)}
 .auth-form h2{font-size:clamp(1.8rem,3vw,2.45rem);letter-spacing:-.04em;margin:13px 0 6px}
 .auth-form label{margin-top:17px}
-.auth-form .login-password-label{margin-bottom:0}
-.login-password-field{position:relative;margin-bottom:15px}
-.login-password-field input{padding-inline-end:48px}
-.login-password-field input::-ms-reveal{display:none}
-.login-password-field button{position:absolute;inset-block:1px;inset-inline-end:1px;width:42px;padding:0;border:none;background:transparent;color:var(--muted)}
 .auth-form small{display:block;margin:5px 0;color:var(--muted);font-weight:400}
 .auth-form .primary{width:100%;margin:5px 0 9px}
 .auth-switch{color:var(--muted);font-size:.88rem}
@@ -116,3 +111,30 @@ progress::-moz-progress-bar{background:#236d50;border-radius:5px}
 .totp-setup .digest{text-align:center;letter-spacing:.08em}
 .vault-admin-badge{margin-left:7px}
 .vault-admin td{overflow-wrap:anywhere}
+.auth-form .login-password-label{margin-bottom:0}
+.login-password-field{position:relative;margin-bottom:15px}
+.login-password-field input{padding-inline-end:48px}
+.login-password-field input::-ms-reveal{display:none}
+.login-password-field button{position:absolute;inset-block:1px;inset-inline-end:1px;width:42px;padding:0;border:none;background:transparent;color:var(--muted)}
+.auth-animate{animation:vault-rise .28s ease-out both}
+.vault-panel,.vault-feature,.vault-shortcuts>button{animation:vault-rise .32s ease-out both}
+@keyframes vault-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.auth-animate,.vault-panel,.vault-feature,.vault-shortcuts>button{animation:none}}
+.auth-loading{color:var(--muted)}
+.password-strength{margin:8px 0 4px}
+.password-meter{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-bottom:8px}
+.password-meter span{display:block;height:100%;border-radius:99px;transition:width .25s ease,background .25s ease}
+.password-meter .is-weak{background:#c0503b}.password-meter .is-fair{background:#c9922c}.password-meter .is-strong{background:var(--accent)}
+.password-rules{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px;margin:0}
+.password-strength .password-rules-note{font-size:.76rem;color:var(--muted);margin:6px 0 0}
+.code-input-label{display:block;margin-top:17px}
+.code-input{text-align:center;font-size:1.9rem;letter-spacing:.5em;padding:12px 0 12px .5em}
+.totp-key{text-align:center;font-size:.95rem;letter-spacing:.08em;margin:4px 0;color:var(--ink);overflow-wrap:anywhere}
+.totp-hint{text-align:center;font-size:.8rem}
+.totp-qr-placeholder{width:200px;height:200px;background:var(--light)}
+.setup-waiting{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.88rem}
+.setup-dot{width:9px;height:9px;border-radius:50%;background:var(--accent);animation:vault-pulse 1.2s ease-in-out infinite}
+@keyframes vault-pulse{50%{opacity:.25}}
+.crypto-steps{margin:0 0 10px;padding-left:1.2rem;display:grid;gap:7px;font-size:.88rem;line-height:1.45;color:var(--ink)}
+.idle-warning{position:fixed;z-index:50;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 32px);background:#fff;border:1px solid #e3b9b0;border-left:4px solid #c0503b;border-radius:10px;padding:12px 14px;box-shadow:0 10px 30px #132e2122;color:var(--ink);font-size:.92rem}
+.idle-warning svg{color:#c0503b}
