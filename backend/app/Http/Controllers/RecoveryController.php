@@ -20,21 +20,24 @@ class RecoveryController extends Controller
     {
         $input = $request->validate(['email' => 'required|string|email|max:254']);
         try {
-            Password::sendResetLink(['email' => strtolower($input['email'])], function (User $user, string $token) {
-                $url = rtrim(config('app.frontend_url'), '/').'/?'.http_build_query([
-                    'reset' => $token,
-                    'email' => $user->email,
-                ], '', '&', PHP_QUERY_RFC3986);
-
-                Mail::raw("Reset your Blind Review Vault password using this one-time link. It expires in 30 minutes.\n\n".$url, function ($message) use ($user) {
-                    $message->to($user->email)->subject('Reset your Blind Review Vault password');
-                });
-            });
+            Password::sendResetLink(['email' => strtolower($input['email'])], self::mailResetLink(...));
         } catch (Throwable $exception) {
             report($exception);
         }
 
         return response()->json(['message' => 'If the account exists, a password reset link has been requested.']);
+    }
+
+    public static function mailResetLink(User $user, string $token): void
+    {
+        $url = rtrim(config('app.frontend_url'), '/').'/?'.http_build_query([
+            'reset' => $token,
+            'email' => $user->email,
+        ], '', '&', PHP_QUERY_RFC3986);
+
+        Mail::raw("Reset your Blind Review Vault password using this one-time link. It expires in 30 minutes.\n\n".$url, function ($message) use ($user) {
+            $message->to($user->email)->subject('Reset your Blind Review Vault password');
+        });
     }
 
     public function reset(Request $request): JsonResponse

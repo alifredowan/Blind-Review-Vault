@@ -8,16 +8,22 @@ use Symfony\Component\HttpFoundation\Response;
 
 class SecurityHeaders
 {
+    public const HEADERS = [
+        'Content-Security-Policy' => "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        'X-Content-Type-Options' => 'nosniff',
+        'X-Frame-Options' => 'DENY',
+        'Referrer-Policy' => 'no-referrer',
+        'Cache-Control' => 'no-store',
+        'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
+        'Cross-Origin-Opener-Policy' => 'same-origin',
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);
-        $response->headers->set('X-Content-Type-Options', 'nosniff');
-        $response->headers->set('X-Frame-Options', 'DENY');
-        $response->headers->set('Referrer-Policy', 'no-referrer');
-        $response->headers->set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
-        $response->headers->set('Cache-Control', 'no-store');
-        $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-        $response->headers->set('Cross-Origin-Opener-Policy', 'same-origin');
+        foreach (self::HEADERS as $name => $value) {
+            $response->headers->set($name, $value);
+        }
 
         return $response;
     }

@@ -4,20 +4,20 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Support\AccountActivity;
+use App\Support\BackupCodes;
+use App\Support\DevMailbox;
+use App\Support\LoginThrottle;
 use App\Support\EmailVerification;
 use App\Support\Totp;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
-    private const MAX_ATTEMPTS = 3;
-    private const LOCK_SECONDS = 300;
     private const ISSUER = 'Blind Review Vault';
 
     public function session(Request $request): JsonResponse
@@ -33,7 +33,12 @@ class AuthController extends Controller
                 'twoFactor' => $user->totp_secret !== null,
                 'emailVerified' => $user->email_verified_at !== null,
                 'isAdmin' => $user->is_admin === true,
+                'phone' => $user->phone,
+                'backupCodesLeft' => BackupCodes::remaining($user),
             ] : null,
+            // New backup codes are shown once, until the user confirms they saved them.
+            'backupCodes' => $user ? $request->session()->get('vault_backup_codes') : null,
+            'devMailbox' => DevMailbox::readable($request),
             'challenge' => !$user && $pending !== null,
             // First sign-in without an authenticator: the QR code is shown inside the sign-in flow.
             'setup' => !$user && isset($pending['setup']) ? [
@@ -58,33 +63,41 @@ class AuthController extends Controller
         $identifier = strtolower(trim($input['identifier']));
         $field = str_contains($identifier, '@') ? 'email' : 'username';
         $accountId = User::where($field, $identifier)->value('id');
-        $attemptScope = $accountId ? 'account:'.$accountId : 'identifier:'.$identifier;
-        $key = 'vault-password:'.hash('sha256', $attemptScope.'|'.$request->ip());
-        if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
-            return $this->locked($key);
+        $key = LoginThrottle::key('password', $accountId, $identifier, $request->ip());
+        if ($wait = LoginThrottle::lockedFor($key, $request->ip())) {
+            return $this->locked($wait);
         }
 
         $credentials = [$field => $identifier, 'password' => $input['password']];
         $guard = Auth::guard('web');
         if (strlen($input['password']) > 72 || !$guard->validate($credentials)) {
-            RateLimiter::hit($key, self::LOCK_SECONDS);
+            $result = LoginThrottle::failure($key, $request->ip(), $accountId);
             if ($accountId) {
                 AccountActivity::record($accountId, 'Failed sign-in: wrong password', $request);
+                if ($result['locked']) {
+                    AccountActivity::record($accountId, 'Account locked for '.self::duration($result['locked']), $request);
+                }
             }
 
-            return $this->failed($key, 'identifier', 'The username, email, or password is incorrect.');
+            return $this->failed($result, 'identifier', 'The username, email, or password is incorrect.');
         }
 
         $user = $guard->getLastAttempted();
         $guard->getProvider()->rehashPasswordIfRequired($user, $credentials);
-        RateLimiter::clear($key);
+        LoginThrottle::success($key);
+        if ($user->disabled_at !== null) {
+            AccountActivity::record($user, 'Blocked sign-in: account disabled', $request);
+
+            return response()->json(['message' => 'This account is disabled. Contact the administrator.'], 403);
+        }
 
         return $this->startChallenge($request, $user);
     }
 
     public function challenge(Request $request): JsonResponse
     {
-        $input = $request->validate(['code' => 'required|string|digits:6']);
+        // A 6-digit authenticator code, or a one-time backup code such as "k7mp-2xqd".
+        $input = $request->validate(['code' => 'required|string|max:20']);
         $pending = $this->pending($request);
         $user = $pending ? User::find($pending['user']) : null;
         if (!$user || !hash_equals($pending['password_version'], hash('sha256', $user->password)) ||
@@ -93,20 +106,26 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['code' => 'This verification expired. Return to sign in.']);
         }
 
-        $key = 'vault-totp:'.$user->id.'|'.$request->ip();
-        if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
-            return $this->locked($key);
+        $key = LoginThrottle::key('totp', $user->id, '', $request->ip());
+        if ($wait = LoginThrottle::lockedFor($key, $request->ip())) {
+            return $this->locked($wait);
         }
 
-        if (isset($pending['setup'])) {
+        $usedBackup = false;
+        $code = trim($input['code']);
+        if (!isset($pending['setup']) && !ctype_digit($code) && BackupCodes::looksLike($code)) {
+            $accepted = $usedBackup = BackupCodes::consume($user, $code);
+        } elseif (!preg_match('/\A\d{6}\z/', $code)) {
+            $accepted = false;
+        } elseif (isset($pending['setup'])) {
             // Enrolment: the code proves the authenticator app holds the new secret.
-            $step = Totp::match($pending['setup'], $input['code']);
+            $step = Totp::match($pending['setup'], $code);
             $accepted = $step !== null && User::whereKey($user->id)->whereNull('totp_secret')->update([
                 'totp_secret' => encrypt($pending['setup'], false),
                 'totp_last_step' => $step,
             ]) === 1;
         } else {
-            $step = Totp::match($user->totp_secret, $input['code']);
+            $step = Totp::match($user->totp_secret, $code);
             $accepted = $step !== null && User::whereKey($user->id)
                 ->where(function ($query) use ($step) {
                     $query->whereNull('totp_last_step')->orWhere('totp_last_step', '<', $step);
@@ -116,21 +135,29 @@ class AuthController extends Controller
         }
 
         if (!$accepted) {
-            RateLimiter::hit($key, self::LOCK_SECONDS);
+            $result = LoginThrottle::failure($key, $request->ip(), $user->id);
             AccountActivity::record($user, 'Failed sign-in: wrong 2FA code', $request);
-            if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
+            if ($result['locked']) {
                 // Three wrong codes: drop the half-finished sign-in so the password must be entered again.
                 $request->session()->forget('vault_challenge');
-
-                return $this->locked($key);
+                AccountActivity::record($user, 'Account locked for '.self::duration($result['locked']), $request);
             }
 
-            return $this->failed($key, 'code', 'The code is invalid or has already been used.');
+            return $this->failed($result, 'code', 'The code is invalid or has already been used.');
         }
 
-        RateLimiter::clear($key);
+        LoginThrottle::success($key);
+        if ($user->fresh()->disabled_at !== null) {
+            $request->session()->forget('vault_challenge');
+
+            return response()->json(['message' => 'This account is disabled. Contact the administrator.'], 403);
+        }
         if (isset($pending['setup'])) {
             AccountActivity::record($user, 'Two-factor authentication enabled', $request);
+            $request->session()->put('vault_backup_codes', BackupCodes::generate($user));
+        }
+        if ($usedBackup) {
+            AccountActivity::record($user, 'Signed in with a backup code ('.BackupCodes::remaining($user->fresh()).' left)', $request);
         }
 
         return $this->finishLogin($request, $user->fresh());
@@ -244,12 +271,13 @@ class AuthController extends Controller
         return $this->session($request);
     }
 
-    private function failed(string $key, string $field, string $message): JsonResponse
+    /** @param array{locked:int,left:int} $result */
+    private function failed(array $result, string $field, string $message): JsonResponse
     {
-        if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
-            return $this->locked($key);
+        if ($result['locked']) {
+            return $this->locked($result['locked']);
         }
-        $left = RateLimiter::retriesLeft($key, self::MAX_ATTEMPTS);
+        $left = $result['left'];
         $text = $message.' '.$left.' attempt'.($left === 1 ? '' : 's').' left.';
 
         return response()->json([
@@ -259,13 +287,22 @@ class AuthController extends Controller
         ], 422);
     }
 
-    private function locked(string $key): JsonResponse
+    private function locked(int $seconds): JsonResponse
     {
-        $seconds = max(1, RateLimiter::availableIn($key));
+        $seconds = max(1, $seconds);
 
         return response()->json([
-            'message' => 'Too many attempts. Try again in '.$seconds.' seconds.',
+            'message' => 'Too many attempts. Try again in '.self::duration($seconds).'.',
             'retryAfter' => $seconds,
         ], 429)->header('Retry-After', (string) $seconds);
+    }
+
+    private static function duration(int $seconds): string
+    {
+        if ($seconds < 120) {
+            return $seconds.' seconds';
+        }
+
+        return (int) ceil($seconds / 60).' minutes';
     }
 }

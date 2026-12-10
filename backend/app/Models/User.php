@@ -34,6 +34,7 @@ class User extends Authenticatable
         'remember_token',
         'totp_secret',
         'totp_last_step',
+        'backup_codes',
     ];
 
     /**
@@ -48,6 +49,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'totp_secret' => 'encrypted',
             'is_admin' => 'boolean',
+            'disabled_at' => 'datetime',
         ];
     }
 }

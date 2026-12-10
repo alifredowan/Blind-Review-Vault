@@ -1,0 +1,47 @@
+/* Security Lab, backup codes dialog, and dev mailbox */
+.lab-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px;align-items:start}
+.lab-card form{display:grid;gap:10px}
+.lab-chips{display:flex;flex-wrap:wrap;gap:6px}
+.lab-chips button{font-size:.74rem;padding:4px 8px;border-radius:999px;background:#f5faf6}
+.lab-result{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.lab-label{margin:12px 0 5px;font-size:.74rem;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.lab-code{margin:0;background:#eef4ef;border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;font-family:Consolas,"Courier New",monospace;font-size:.8rem}
+.lab-code.is-danger{background:#fff0ec;border-color:#e6aea5;color:#7e2821;text-decoration:line-through;text-decoration-color:#d77a6a}
+.lab-rendered{background:#fff;border:1px dashed #93b39f;border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.lab-verdict{display:flex;gap:8px;align-items:flex-start;margin:14px 0 0;padding:10px 12px;border-radius:8px;font-weight:650;line-height:1.45}
+.lab-verdict svg{flex-shrink:0;margin-top:1px}
+.lab-verdict.is-safe{background:#e2f1e6;border:1px solid #aad0b6;color:#17583d}
+.lab-verdict.is-danger{background:#fff0ec;border:1px solid #e6aea5;color:#7e2821}
+.lab-headers{margin:0;display:grid;gap:4px;font-size:.74rem}
+.lab-headers div{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:8px}
+.lab-headers dt{font-weight:700}
+.lab-headers dd{margin:0;color:var(--muted);overflow-wrap:anywhere}
+.lab-requests{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:8px}
+.lab-requests li{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:9px;padding:9px 11px;background:#fbfcfa}
+.lab-requests small{display:block;color:var(--muted)}
+.lab-status{font-family:Consolas,monospace;font-weight:800;border-radius:7px;padding:5px 8px;min-width:46px;text-align:center}
+.lab-status.is-blocked{background:#fff0ec;color:#a23b28;border:1px solid #e6aea5}
+.lab-status.is-safe{background:#e2f1e6;color:#17583d;border:1px solid #aad0b6}
+.lab-overlay{position:fixed;inset:0;background:#0b1d1799;display:grid;place-items:center;padding:20px;z-index:50}
+.backup-dialog{width:min(100%,480px)}
+.backup-list{columns:2;gap:24px;margin:6px 0 4px;padding-left:24px;font-size:1rem;line-height:1.9}
+.mailbox-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.mailbox-head .actions{margin-top:0}
+.mailbox-search{margin:4px 0 14px;max-width:420px}
+.mailbox-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.mailbox-list>li{border:1px solid var(--line);border-radius:10px;background:#fbfcfa;overflow:hidden}
+.mailbox-list>li>button{width:100%;justify-content:flex-start;text-align:left;border:0;border-radius:0;background:transparent;padding:11px 13px;gap:10px}
+.mailbox-list>li>button span{display:grid}
+.mailbox-list small{color:var(--muted);font-weight:400}
+.mailbox-body{margin:0;padding:12px 15px 15px;border-top:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;line-height:1.55;background:#fff}
+.auth-mailbox{position:fixed;inset:0;overflow:auto;background:#f2f4ef;padding:clamp(16px,4vw,48px);z-index:40}
+.auth-mailbox .mailbox{max-width:900px;margin:auto}
+.admin-actions{display:flex;gap:6px;flex-wrap:wrap}
+.admin-actions button{font-size:.76rem;padding:4px 8px}
+.vault-filter{display:inline-flex;align-items:center;gap:6px;font-size:.85rem;margin:0;font-weight:600;white-space:nowrap}
+.vault-filter input{width:auto;margin:0}
+.not-me-list{margin:4px 0 16px;padding-left:20px;line-height:1.7;color:var(--muted)}
+.auth-mailbox-link{position:fixed;right:18px;bottom:14px;font-size:.82rem;display:inline-flex;gap:6px;align-items:center}
+.vault-admin td{white-space:nowrap}
+.admin-actions{flex-wrap:nowrap}
+.admin-actions button{white-space:nowrap}

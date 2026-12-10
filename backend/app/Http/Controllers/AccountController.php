@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Support\AccountActivity;
+use App\Support\BackupCodes;
 use App\Support\DeviceName;
 use App\Support\EmailVerification;
 use App\Support\Totp;
@@ -131,6 +132,7 @@ class AccountController extends Controller
         $request->session()->forget('vault_totp_setup');
         $this->revokeOtherSessions($request, $user);
         AccountActivity::record($user, 'Two-factor authentication enabled');
+        $request->session()->put('vault_backup_codes', BackupCodes::generate($user));
 
         return response()->json(['twoFactor' => true]);
     }
@@ -143,11 +145,49 @@ class AccountController extends Controller
         $this->checkPassword($request, $user);
         $this->checkCode($request, $user);
 
-        $user->forceFill(['totp_secret' => null, 'totp_last_step' => null])->save();
+        $user->forceFill(['totp_secret' => null, 'totp_last_step' => null, 'backup_codes' => null])->save();
         $this->revokeOtherSessions($request, $user);
         AccountActivity::record($user, 'Authenticator removed');
 
         return response()->json(['twoFactor' => false]);
+    }
+
+    /** New set of backup codes. The old ones stop working. Needs the password and a fresh authenticator code. */
+    public function newBackupCodes(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $this->checkPassword($request, $user);
+        $this->checkCode($request, $user);
+
+        $codes = BackupCodes::generate($user);
+        $request->session()->put('vault_backup_codes', $codes);
+        AccountActivity::record($user, 'New backup codes created');
+
+        return response()->json(['backupCodes' => $codes])->header('Cache-Control', 'no-store');
+    }
+
+    /** The user saved the codes: stop showing them. */
+    public function savedBackupCodes(Request $request): JsonResponse
+    {
+        $request->session()->forget('vault_backup_codes');
+
+        return response()->json(['message' => 'Backup codes hidden.']);
+    }
+
+    /** Phone number for SMS sign-in alerts (international format, e.g. +8801712345678). Empty removes it. */
+    public function phone(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $input = $request->validate(['phone' => ['nullable', 'string', 'regex:/\A\+[1-9][0-9]{7,14}\z/']],
+            ['phone.regex' => 'Use international format, for example +8801712345678.']);
+        $this->checkPassword($request, $user);
+        $this->checkCode($request, $user);
+
+        $phone = $input['phone'] ?? null;
+        $user->forceFill(['phone' => $phone ?: null])->save();
+        AccountActivity::record($user, $phone ? 'SMS alert number set' : 'SMS alert number removed');
+
+        return response()->json(['phone' => $user->phone]);
     }
 
     public function verifyEmail(Request $request, string $id, string $hash)

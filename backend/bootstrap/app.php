@@ -17,4 +17,12 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
+        // Log blocked CSRF attempts (wrong or missing token) in the signed-in user's security log.
+        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\HttpException $exception, Request $request) {
+            if ($exception->getStatusCode() === 419 && $request->user()) {
+                \App\Support\AccountActivity::record($request->user(), 'Blocked request: invalid CSRF token', $request);
+            }
+
+            return null;
+        });
     })->create();

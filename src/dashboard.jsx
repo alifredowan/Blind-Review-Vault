@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, CircleUserRound, Clock3, FilePlus2,
-  Hash, KeyRound, LockKeyholeOpen, LogOut, MailCheck, Monitor, Search, Settings2, ShieldAlert, ShieldCheck, Smartphone, Users, X,
+  Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Ban, Check, CircleUserRound, Clock3, FilePlus2, FlaskConical,
+  Hash, KeyRound, LockKeyholeOpen, LockOpen, LogOut, MailCheck, MessageSquareText, Monitor, ScrollText, Search,
+  Settings2, ShieldAlert, ShieldCheck, Smartphone, Users, X,
 } from 'lucide-react';
 import { authRequest } from './auth.jsx';
 import { PasswordRules, passwordProblem } from './account-setup.jsx';
 import './dashboard.css';
 
 const shortcuts = [
-  { view: 1, icon: ArrowDownToLine, title: 'Open a submission', detail: 'Retrieve and unlock a package.' },
-  { view: 4, icon: LockKeyholeOpen, title: 'Encrypt & decrypt', detail: 'Protect or recover text and files.' },
-  { view: 2, icon: Hash, title: 'Hash Desk', detail: 'Generate and compare SHA-256 hashes.' },
+  { view: 'crypto', icon: LockKeyholeOpen, title: 'Encrypt & decrypt', detail: 'Protect or recover text and files.' },
+  { view: 'hash', icon: Hash, title: 'Hash Desk', detail: 'Generate and compare SHA-256 hashes.' },
+  { view: 'lab', icon: FlaskConical, title: 'Security Lab', detail: 'Watch SQL injection, XSS, and CSRF attacks fail.' },
 ];
 
 const eventIcons = {
@@ -28,7 +29,21 @@ const eventIcons = {
   'Signed out all other devices': LogOut,
   'Failed sign-in: wrong password': ShieldAlert,
   'Failed sign-in: wrong 2FA code': ShieldAlert,
+  'New backup codes created': KeyRound,
+  'SMS alert number set': MessageSquareText,
+  'SMS alert number removed': MessageSquareText,
 };
+
+function iconFor(event) {
+  if (eventIcons[event]) return eventIcons[event];
+  if (/^(Failed|Blocked|Account locked|Security Lab|Account disabled)/.test(event)) return ShieldAlert;
+  if (event.startsWith('Signed in with a backup code')) return KeyRound;
+  if (event.startsWith('Account unlocked') || event.startsWith('Account enabled')) return LockOpen;
+  if (event.startsWith('Account secured')) return ShieldCheck;
+  return Activity;
+}
+
+const isAlert = (event) => /^(Failed|Blocked|Account locked|Account disabled|Account secured|Security Lab)/.test(event);
 
 /** Runs a search as the user types, once typing pauses. */
 function useLiveSearch(query, search) {
@@ -74,11 +89,8 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
     <header className="dashboard-heading">
       <div>
         <h1 tabIndex={-1}>{admin ? 'Administration' : security ? 'Account security' : 'Dashboard'}</h1>
-        <p>{admin ? 'Search accounts and review their security status.' : security ? 'Manage your password and authenticator.' : `Welcome back, ${user.name}.`}</p>
+        <p>{admin ? 'Search accounts, unlock or disable them, and read the security log.' : security ? 'Manage your password and authenticator.' : `Welcome back, ${user.name}.`}</p>
       </div>
-      {!admin && !security && <button type="button" className="primary" onClick={() => navigate(0)}>
-        <FilePlus2 size={18} aria-hidden="true" /> New submission
-      </button>}
     </header>
 
     <nav className="dashboard-tabs" aria-label="Dashboard sections">
@@ -93,7 +105,7 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
       </button>}
     </nav>
 
-    {admin ? <AdminPanel /> : security ? <AccountSettings user={user} csrfToken={csrfToken} onAccountChange={async () => {
+    {admin ? <AdminPanel csrfToken={csrfToken} /> : security ? <AccountSettings user={user} csrfToken={csrfToken} onAccountChange={async () => {
       await onAccountChange();
       void search(appliedQuery);
     }} /> : <>
@@ -131,8 +143,8 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
             activity.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Account activity results"><table>
               <thead><tr><th scope="col">Event</th><th scope="col">Device</th><th scope="col">Time</th></tr></thead>
               <tbody>{activity.map((row) => {
-                const Icon = eventIcons[row.event] ?? Activity;
-                const failed = row.event.startsWith('Failed');
+                const Icon = iconFor(row.event);
+                const failed = isAlert(row.event);
                 return <tr key={row.id} className={failed ? 'is-failed' : undefined}><td><span className="vault-event">
                   <span className="vault-event-icon"><Icon size={16} aria-hidden="true" /></span>{row.event}
                 </span></td><td className="vault-device-cell">{row.device || '—'}{row.ip ? <small>{row.ip}</small> : null}</td>
@@ -149,7 +161,8 @@ export function Dashboard({ user, csrfToken, navigate, onAccountChange, section,
             <dl>
               <div><dt>Two-factor authentication</dt><dd><SecurityStatus enabled={user.twoFactor} /></dd></div>
               <div><dt>Email address</dt><dd><span className="vault-status is-active"><Check size={13} aria-hidden="true" />Verified</span></dd></div>
-              <div><dt>Device alerts</dt><dd><span className="vault-status is-active">Email</span></dd></div>
+              <div><dt>Backup codes</dt><dd><span className={'vault-status' + (user.backupCodesLeft > 2 ? ' is-active' : '')}>{user.backupCodesLeft} left</span></dd></div>
+            <div><dt>Device alerts</dt><dd><span className="vault-status is-active">{user.phone ? 'Email + SMS' : 'Email'}</span></dd></div>
             </dl>
             <button type="button" className="vault-manage" onClick={() => onSectionChange('security')}>
               Manage security <ArrowRight size={17} aria-hidden="true" />
@@ -274,9 +287,35 @@ function AccountSettings({ user, csrfToken, onAccountChange }) {
         </form>}
       </>}
       <div className="vault-setting-row">
-        <span className="vault-tool-icon"><Monitor size={19} aria-hidden="true" /></span>
-        <div><h3>New-device alerts</h3><p>A new browser sign-in triggers an alert to your account email.</p></div>
+        <span className="vault-tool-icon"><KeyRound size={19} aria-hidden="true" /></span>
+        <div><h3>Backup codes <span className={'vault-status' + (user.backupCodesLeft > 2 ? ' is-active' : '')}>{user.backupCodesLeft} left</span></h3>
+          <p>One-time codes for signing in when your phone is lost. Creating new codes cancels the old ones.</p></div>
+        <button type="button" aria-expanded={panel === 'backup'} aria-controls="vault-backup-form" disabled={working}
+          onClick={() => show(panel === 'backup' ? '' : 'backup')}>New codes</button>
       </div>
+      {panel === 'backup' && <form id="vault-backup-form" className="vault-settings-form"
+        onSubmit={(event) => submit(event, 'account/backup-codes', '')}>
+        <label>Current password<input name="password" type="password" autoComplete="current-password" maxLength={72} required /></label>
+        <VerificationCode />
+        {actions('Create new codes')}
+      </form>}
+
+      <div className="vault-setting-row">
+        <span className="vault-tool-icon"><Monitor size={19} aria-hidden="true" /></span>
+        <div><h3>New-device alerts</h3><p>A sign-in from a new browser sends an email with a "This wasn't me" link
+          {user.phone ? <>, and an SMS to <strong>{user.phone}</strong>.</> : '. Add a phone number to also get an SMS.'}</p></div>
+        <button type="button" aria-expanded={panel === 'phone'} aria-controls="vault-phone-form" disabled={working}
+          onClick={() => show(panel === 'phone' ? '' : 'phone')}>{user.phone ? 'Change phone' : 'Add phone'}</button>
+      </div>
+      {panel === 'phone' && <form id="vault-phone-form" className="vault-settings-form"
+        onSubmit={(event) => submit(event, 'account/phone', 'SMS alert number saved.')}>
+        <label>Mobile number for SMS alerts<input name="phone" type="tel" placeholder="+8801712345678" defaultValue={user.phone || ''}
+          pattern="\+[1-9][0-9]{7,14}" maxLength={16} title="International format, for example +8801712345678" />
+          <small>Leave empty to turn SMS alerts off.</small></label>
+        <label>Current password<input name="password" type="password" autoComplete="current-password" maxLength={72} required /></label>
+        <VerificationCode />
+        {actions('Save number')}
+      </form>}
     </section>
   </div>;
 }
@@ -286,13 +325,17 @@ function VerificationCode() {
     required autoComplete="one-time-code" /></label>;
 }
 
-function AdminPanel() {
+function AdminPanel({ csrfToken }) {
   const [query, setQuery] = useState('');
   const [applied, setApplied] = useState('');
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
+  const [me, setMe] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [working, setWorking] = useState('');
+  const [logVersion, setLogVersion] = useState(0);
   const latest = useRef(0);
 
   async function search(value) {
@@ -302,7 +345,7 @@ function AdminPanel() {
     setLoading(true);
     try {
       const result = await authRequest('admin/users?' + new URLSearchParams({ q: value }));
-      if (requestNumber === latest.current) { setRows(result.users); setTotal(result.total); }
+      if (requestNumber === latest.current) { setRows(result.users); setTotal(result.total); setMe(result.me); }
     } catch (failure) {
       if (requestNumber === latest.current) setError(failure.message);
     } finally {
@@ -310,37 +353,120 @@ function AdminPanel() {
     }
   }
 
+  async function act(row, action, data) {
+    setWorking(row.id + action);
+    setNotice('');
+    setError('');
+    try {
+      setNotice((await authRequest('admin/users/' + row.id + '/' + action, 'POST', csrfToken, data)).message);
+      await search(applied);
+      setLogVersion((value) => value + 1);
+    } catch (failure) { setError(failure.message); }
+    finally { setWorking(''); }
+  }
+
   useEffect(() => { void search(''); }, []);
   useLiveSearch(query, search);
 
-  return <section className="vault-panel vault-activity vault-admin">
+  return <div className="stack">
+    <section className="vault-panel vault-activity vault-admin">
+      <div className="vault-panel-heading">
+        <div><h2>All accounts</h2><p>{total} account{total === 1 ? '' : 's'} in the vault. Search by name, username, or email.</p></div>
+        <form className="vault-search" role="search" onSubmit={(event) => { event.preventDefault(); void search(query.trim()); }}>
+          <Search size={17} aria-hidden="true" />
+          <input aria-label="Search accounts" placeholder="Search accounts" type="search" value={query}
+            onChange={(event) => setQuery(event.target.value)} maxLength={64} />
+          {applied ? <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); void search(''); }}>
+            <X size={15} aria-hidden="true" /></button> : null}
+          <button type="submit">Search</button>
+        </form>
+      </div>
+      {notice && <p className="notice vault-settings-notice" role="status">{notice}</p>}
+      {error ? <p role="alert" className="vault-table-message">{error}</p> : loading ?
+        <p role="status" className="vault-table-message">Loading accounts…</p> :
+        rows.length ? <div className="table-scroll"><table>
+          <thead><tr><th scope="col">Name</th><th scope="col">Username</th><th scope="col">Email</th>
+            <th scope="col">Email verified</th><th scope="col">2FA</th><th scope="col">Status</th><th scope="col">Last sign-in</th><th scope="col">Actions</th></tr></thead>
+          <tbody>{rows.map((row) => <tr key={row.id}>
+            <td>{row.name}{row.is_admin ? <span className="vault-status is-active vault-admin-badge">Admin</span> : null}</td>
+            <td>{row.username ? '@' + row.username : '—'}</td>
+            <td>{row.email}</td>
+            <td><SecurityStatus enabled={row.verified} /></td>
+            <td><SecurityStatus enabled={row.two_factor} /></td>
+            <td>{row.disabled ? <span className="vault-status">Disabled</span> : row.locked_until ?
+              <span className="vault-status">Locked until {timeFormat.format(new Date(row.locked_until))}</span> :
+              <span className="vault-status is-active">Active</span>}</td>
+            <td>{row.last_sign_in ? <time dateTime={row.last_sign_in}>{dateFormat.format(new Date(row.last_sign_in))}</time> : 'Never'}</td>
+            <td><div className="admin-actions">
+              {row.locked_until && <button type="button" disabled={!!working} onClick={() => act(row, 'unlock')}>
+                <LockOpen size={14} aria-hidden="true" /> Unlock</button>}
+              {row.id !== me && <button type="button" className={row.disabled ? undefined : 'vault-danger'} disabled={!!working}
+                onClick={() => act(row, 'disabled', { disabled: !row.disabled })}>
+                {row.disabled ? <><Check size={14} aria-hidden="true" /> Enable</> : <><Ban size={14} aria-hidden="true" /> Disable</>}</button>}
+            </div></td>
+          </tr>)}</tbody>
+        </table></div> : <p role="status" className="vault-table-message">
+          {applied ? 'No accounts match your search.' : 'No accounts yet.'}
+        </p>}
+    </section>
+    <SecurityLog version={logVersion} />
+  </div>;
+}
+
+const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+
+/** Admin security log: events from every account. */
+function SecurityLog({ version }) {
+  const [query, setQuery] = useState('');
+  const [alertsOnly, setAlertsOnly] = useState(false);
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
+
+  async function load() {
+    const requestNumber = ++latest.current;
+    try {
+      const params = { q: query.trim() };
+      if (alertsOnly) params.failed = 1;
+      const result = await authRequest('admin/activity?' + new URLSearchParams(params));
+      if (requestNumber === latest.current) { setRows(result.activity); setError(''); }
+    } catch (failure) {
+      if (requestNumber === latest.current) setError(failure.message);
+    } finally {
+      if (requestNumber === latest.current) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const timer = setTimeout(() => { void load(); }, 300);
+    return () => clearTimeout(timer);
+  }, [query, alertsOnly, version]);
+
+  return <section className="vault-panel vault-activity">
     <div className="vault-panel-heading">
-      <div><h2>All accounts</h2><p>{total} account{total === 1 ? '' : 's'} in the vault. Search by name, username, or email.</p></div>
-      <form className="vault-search" role="search" onSubmit={(event) => { event.preventDefault(); void search(query.trim()); }}>
+      <div><h2><ScrollText size={19} aria-hidden="true" /> Security log</h2><p>Sign-ins, failures, lockouts, and blocked attacks across all accounts. Search by event, account, device, or IP.</p></div>
+      <div className="vault-search" role="search">
         <Search size={17} aria-hidden="true" />
-        <input aria-label="Search accounts" placeholder="Search accounts" type="search" value={query}
+        <input aria-label="Search security log" placeholder="Search the log" type="search" value={query}
           onChange={(event) => setQuery(event.target.value)} maxLength={64} />
-        {applied ? <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); void search(''); }}>
-          <X size={15} aria-hidden="true" /></button> : null}
-        <button type="submit">Search</button>
-      </form>
+      </div>
+      <label className="vault-filter"><input type="checkbox" checked={alertsOnly} onChange={(event) => setAlertsOnly(event.target.checked)} /> Alerts only</label>
     </div>
     {error ? <p role="alert" className="vault-table-message">{error}</p> : loading ?
-      <p role="status" className="vault-table-message">Loading accounts…</p> :
-      rows.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Account search results"><table>
-        <thead><tr><th scope="col">Name</th><th scope="col">Username</th><th scope="col">Email</th>
-          <th scope="col">Email verified</th><th scope="col">2FA</th><th scope="col">Last sign-in</th></tr></thead>
-        <tbody>{rows.map((row) => <tr key={row.id}>
-          <td>{row.name}{row.is_admin ? <span className="vault-status is-active vault-admin-badge">Admin</span> : null}</td>
-          <td>{row.username ? '@' + row.username : '—'}</td>
-          <td>{row.email}</td>
-          <td><SecurityStatus enabled={row.verified} /></td>
-          <td><SecurityStatus enabled={row.two_factor} /></td>
-          <td>{row.last_sign_in ? <time dateTime={row.last_sign_in}>{dateFormat.format(new Date(row.last_sign_in))}</time> : 'Never'}</td>
-        </tr>)}</tbody>
-      </table></div> : <p role="status" className="vault-table-message">
-        {applied ? 'No accounts match your search.' : 'No accounts yet.'}
-      </p>}
+      <p role="status" className="vault-table-message">Loading the log…</p> :
+      rows.length ? <div className="table-scroll"><table>
+        <thead><tr><th scope="col">Event</th><th scope="col">Account</th><th scope="col">Device</th><th scope="col">Time</th></tr></thead>
+        <tbody>{rows.map((row) => {
+          const Icon = iconFor(row.event);
+          return <tr key={row.id} className={isAlert(row.event) ? 'is-failed' : undefined}>
+            <td><span className="vault-event"><span className="vault-event-icon"><Icon size={16} aria-hidden="true" /></span>{row.event}</span></td>
+            <td>{row.username ? '@' + row.username : row.email}</td>
+            <td className="vault-device-cell">{row.device || '—'}{row.ip ? <small>{row.ip}</small> : null}</td>
+            <td><time dateTime={row.created_at}>{dateFormat.format(new Date(row.created_at))}</time></td>
+          </tr>;
+        })}</tbody>
+      </table></div> : <p role="status" className="vault-table-message">No events match.</p>}
   </section>;
 }
 
